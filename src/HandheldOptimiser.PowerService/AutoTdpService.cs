@@ -69,10 +69,25 @@ internal sealed partial class AutoTdpService : ServiceBase
     private Control? _control;
     private DateTime _idleSince = MonotonicClock.UtcNow;
     private DateTime _lastTick = MonotonicClock.UtcNow;
+    private DateTime _lastWallTick = DateTime.UtcNow;
     private AutoTdpStatus _last = new(false);
+    private nint _displayNotify;
 
     // Set once it has decided to end, so a start that arrives meanwhile is turned away rather than lost.
     private bool _ending;
+
+    // Desktop fan control in Auto mode: applies _engine.DesktopFans only when not in games or full screen mode.
+    private FineFans? _desktopFine;
+    private int? _desktopFineStep;
+    private byte[]? _desktopCurve;
+    private bool _desktopFansApplied;
+    private int? _desktopRestoreMode;
+    private DateTime _desktopLastFans;
+    private int _desktopFanFailures;
+    private bool _desktopFansRefused;
+    private bool _sessionFullScreen;
+    private DateTime _sessionFullScreenAt;
+    private static readonly TimeSpan SessionFullScreenLease = TimeSpan.FromSeconds(5);
 
     // For a session started by itself for a game launched outside the library: the player's library folders,
     // when they were read, and the program being watched until it has held a game's frame rate long enough.
@@ -86,16 +101,30 @@ internal sealed partial class AutoTdpService : ServiceBase
     // Which part of the service answers each request that is not the engine's own. See Routes.
     private readonly Dictionary<string, RequestRoute> _routes;
 
+    private const int PbtPowerSettingChange = 0x8013;
+    private const uint DeviceNotifyServiceHandle = 0x00000001;
+    private static readonly Guid GuidConsoleDisplayState = new("6fe69556-704a-47a0-8f24-c28d936fda47");
+
     public AutoTdpService()
     {
         ServiceName = AutoTdpProtocol.ServiceName;
         CanStop = true;
         CanShutdown = true;
         CanHandlePowerEvent = true;
+        CanHandleSessionChangeEvent = true;
         _routes = Routes();
     }
 
-    protected override void OnStart(string[] args) => _running = Task.Run(() => RunAsync(_stop.Token));
+    protected override void OnStart(string[] args)
+    {
+        if (ServiceHandle != 0)
+        {
+            var guid = GuidConsoleDisplayState;
+            _displayNotify = RegisterPowerSettingNotification(ServiceHandle, in guid, DeviceNotifyServiceHandle);
+        }
+
+        _running = Task.Run(() => RunAsync(_stop.Token));
+    }
 
     protected override void OnStop() => Shutdown();
 
@@ -104,13 +133,27 @@ internal sealed partial class AutoTdpService : ServiceBase
     protected override bool OnPowerEvent(PowerBroadcastStatus powerStatus)
     {
         // The firmware can come back from sleep with its own limits, so they are set again straight away.
-        // Modern Standby / automatic wakes can deliver ResumeAutomatic instead of ResumeSuspend.
+        // Modern Standby / automatic wakes can deliver ResumeAutomatic or PBT_POWERSETTINGCHANGE instead of ResumeSuspend.
         if (powerStatus is PowerBroadcastStatus.ResumeSuspend or PowerBroadcastStatus.ResumeAutomatic)
         {
             OnSystemResumed();
         }
+        else if ((int)powerStatus == PbtPowerSettingChange)
+        {
+            _controls?.OnWakeOrSignIn();
+        }
 
         return true;
+    }
+
+    protected override void OnSessionChange(SessionChangeDescription changeDescription)
+    {
+        if (changeDescription.Reason is SessionChangeReason.SessionLogon
+            or SessionChangeReason.SessionUnlock
+            or SessionChangeReason.ConsoleConnect)
+        {
+            _controls?.OnWakeOrSignIn();
+        }
     }
 
     private void OnSystemResumed()
@@ -122,9 +165,12 @@ internal sealed partial class AutoTdpService : ServiceBase
             if (_control is { } control)
             {
                 control.LastSet = DateTime.MinValue;
+                control.LastEnvelope = null;
                 control.LastFans = DateTime.MinValue;
                 control.LastFrames = now;
             }
+
+            _desktopLastFans = DateTime.MinValue;
         }
 
         // Outside the gate, as it closes the controller's handle and resets frame timestamps.
@@ -150,6 +196,12 @@ internal sealed partial class AutoTdpService : ServiceBase
 
     private void Shutdown()
     {
+        var notify = Interlocked.Exchange(ref _displayNotify, 0);
+        if (notify != 0)
+        {
+            UnregisterPowerSettingNotification(notify);
+        }
+
         _stop.Cancel();
         try
         {
@@ -164,6 +216,7 @@ internal sealed partial class AutoTdpService : ServiceBase
         {
             _ending = true;
             Release("the service stopped");
+            StopDesktopFans(restoreVendorMode: true);
         }
 
         _controls?.Dispose();
@@ -216,15 +269,14 @@ internal sealed partial class AutoTdpService : ServiceBase
             serving = ServeAsync(cancel);
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
             _lastTick = MonotonicClock.UtcNow;
+            _lastWallTick = DateTime.UtcNow;
             while (await timer.WaitForNextTickAsync(cancel))
             {
-                var woken = false;
                 var tickNow = MonotonicClock.UtcNow;
-                if (tickNow - _lastTick > TimeSpan.FromSeconds(15))
-                {
-                    woken = true;
-                }
+                var wallNow = DateTime.UtcNow;
+                var woken = AllyCommands.SleepElapsed(_lastWallTick, wallNow, _lastTick, tickNow);
                 _lastTick = tickNow;
+                _lastWallTick = wallNow;
 
                 if (woken)
                 {
@@ -244,9 +296,10 @@ internal sealed partial class AutoTdpService : ServiceBase
                     }
 
                     // While replacing Armoury Crate it runs the controller too, and while the overlay, the stats
-                    // screen or the battery charge limit is on it keeps them, so it stays.
+                    // screen, battery care, or Auto desktop fan control is enabled it stays.
                     if (_controls is null && _control is null && !_overlay.Wanted && !_screenStats.On
-                        && !_batteryCare.IsSavedOn && MonotonicClock.UtcNow - _idleSince > IdleExit)
+                        && !_batteryCare.IsSavedOn && !DesktopFansWanted()
+                        && MonotonicClock.UtcNow - _idleSince > IdleExit)
                     {
                         _ending = true;
                         Log.Write("Nothing to do, so ending");
@@ -432,7 +485,7 @@ internal sealed partial class AutoTdpService : ServiceBase
 
         // The overlay and the stats screen show frames as seen, Fluid Motion Frames included.
         _lastFrames = frames?.Shown;
-        var needTemp = _overlay.Wanted || _screenStats.On || _control is not null;
+        var needTemp = _overlay.Wanted || _screenStats.On || _control is not null || DesktopFansWanted();
         var temperature = needTemp ? _power?.ReadTemperature() : null;
         if (_overlay.Wanted || _screenStats.On)
         {
@@ -448,8 +501,11 @@ internal sealed partial class AutoTdpService : ServiceBase
 
         if (_control is not { } control || _power is null)
         {
+            TickDesktopFans(MonotonicClock.UtcNow, temperature, frames);
             return;
         }
+
+        StopDesktopFans(restoreVendorMode: false);
 
         if (!needTemp)
         {
@@ -490,6 +546,7 @@ internal sealed partial class AutoTdpService : ServiceBase
 
         control = SyncAutoPowerSource(control, now, temperature);
 
+        var onBattery = CpuBoost.OnBattery();
         if (control.Controller is { } controller)
         {
             if (controller.Tick(now, fps, temperature, lowFps) is { } watts)
@@ -498,17 +555,27 @@ internal sealed partial class AutoTdpService : ServiceBase
                 // The frame rate the change went on, not this second's count, which can be far from it.
                 Log.Write($"{watts} W: {controller.DecidedFps ?? fps:0} fps, {temperature?.ToString() ?? "?"} °C, {controller.State}");
             }
-            else if (now - control.LastSet >= Reassert || PowerLimits.AllowAcBoost(_engine.AcBoostBursts, controller.State) != control.LastAcBoost)
+            else
             {
-                Apply(control, controller.Watts, temperature);
+                var desired = PowerLimits.DesiredEnvelope(controller.Watts, _engine.AcBoostBursts, controller.State,
+                    onBattery, temperature, TemperatureLimit(control));
+                if (now - control.LastSet >= Reassert || desired != control.LastEnvelope)
+                {
+                    Apply(control, controller.Watts, temperature);
+                }
             }
 
             Log.Second(DateTime.UtcNow, control.GameFolder ?? control.FoundFolder, control.Settings?.TargetFps ?? 0, fps, temperature,
                 controller.Watts, controller.State, shownFps);
         }
-        else if (control.FixedWatts is { } fixedWatts && now - control.LastSet >= Reassert)
+        else if (control.FixedWatts is { } fixedWatts)
         {
-            Apply(control, fixedWatts, temperature);
+            var desired = PowerLimits.DesiredEnvelope(fixedWatts, _engine.AcBoostBursts, null,
+                onBattery, temperature, TemperatureLimit(control));
+            if (now - control.LastSet >= Reassert || desired != control.LastEnvelope)
+            {
+                Apply(control, fixedWatts, temperature);
+            }
         }
 
         if (control.Auto)
@@ -518,13 +585,14 @@ internal sealed partial class AutoTdpService : ServiceBase
 
         if (control.Dynamic is { } dynamic && control.Curve is not null)
         {
-            var pick = dynamic.Pick(now, temperature, WattsNow(control), TopWatts(control), TemperatureLimit(control));
+            var fanWatts = PowerLimits.EffectiveFanWatts(WattsNow(control), control.LastEnvelope);
+            var pick = dynamic.Pick(now, temperature, fanWatts, TopWatts(control), TemperatureLimit(control));
             if (pick != control.DynamicPick)
             {
                 control.DynamicPick = pick;
                 control.Curve = FanCurves.For(pick);
                 ApplyFans(control);
-                Log.Write($"Dynamic fans: {pick}, {temperature?.ToString() ?? "?"} °C{(WattsNow(control) is { } held ? $", {held} W" : "")}");
+                Log.Write($"Dynamic fans: {pick}, {temperature?.ToString() ?? "?"} °C{(fanWatts is { } held ? $", {held} W" : "")}");
             }
         }
 
@@ -661,7 +729,8 @@ internal sealed partial class AutoTdpService : ServiceBase
             return false;
         }
 
-        var step = fine.Pick(now, temperature, WattsNow(control), TopWatts(control), TemperatureLimit(control), control.BoostOn);
+        var fanWatts = PowerLimits.EffectiveFanWatts(WattsNow(control), control.LastEnvelope);
+        var step = fine.Pick(now, temperature, fanWatts, TopWatts(control), TemperatureLimit(control), control.BoostOn);
         if (step == control.FineStep)
         {
             return false;
@@ -712,6 +781,14 @@ internal sealed partial class AutoTdpService : ServiceBase
                         FanCurve: _engine.ManualFans), client);
                 }
             }
+            else if (!auto)
+            {
+                StopDesktopFans(restoreVendorMode: true);
+            }
+            else
+            {
+                TickDesktopFans(MonotonicClock.UtcNow, _power?.ReadTemperature(), null);
+            }
         }
 
         return _error is not null && _control is null ? new AutoTdpStatus(false, Error: _error) : _last;
@@ -721,12 +798,12 @@ internal sealed partial class AutoTdpService : ServiceBase
     {
         if (request.AcBoostBursts is not { } allow)
         {
-            return _last with { Error = "The request did not say whether to allow AC boost bursts." };
+            return _last with { Error = "The request did not say whether to allow AC boost." };
         }
 
         _engine.SetAcBoostBursts(allow);
         _idleSince = MonotonicClock.UtcNow;
-        Log.Write($"AC boost bursts {(allow ? "enabled (up to 43/53 W on charger)" : "disabled")}");
+        Log.Write($"AC boost {(allow ? "enabled (up to 43/53 W on charger)" : "disabled")}");
 
         if (_control is { } control && _power is not null && WattsNow(control) is { } watts)
         {
@@ -747,12 +824,185 @@ internal sealed partial class AutoTdpService : ServiceBase
     private static int TopWatts(Control control) =>
         control.Settings?.MaxWatts ?? (control.FixedWatts is null ? 0 : AutoTdpProtocol.HighestWatts);
 
+    private AutoTdpStatus SetDesktopFans(AutoTdpRequest request)
+    {
+        var fans = FanCurve(request.FanCurve ?? request.DesktopFans);
+        _engine.SaveDesktopFans(fans);
+        _idleSince = MonotonicClock.UtcNow;
+        _desktopFansRefused = false;
+        _desktopFanFailures = 0;
+        _desktopFine = null;
+        _desktopFineStep = null;
+        Log.Write($"Auto desktop fan curve set to {fans ?? "default"}");
+
+        if (_control is null)
+        {
+            TickDesktopFans(MonotonicClock.UtcNow, _power?.ReadTemperature(), null);
+        }
+
+        return _error is not null && _control is null ? new AutoTdpStatus(false, Error: _error) : _last;
+    }
+
+    private bool DesktopFansWanted() =>
+        _engine.Auto && !string.IsNullOrEmpty(_engine.DesktopFans) && !_desktopFansRefused;
+
+    private void TickDesktopFans(DateTime now, int? temperature, FrameCounter.FrameRates? frames)
+    {
+        if (_power is null)
+        {
+            return;
+        }
+
+        var gameRendering = IsGameRenderingForDesktop(frames);
+        var fullScreen = IsFullScreenModeActive(now);
+        if (!DesktopFans.ShouldApply(_engine.Auto, _engine.DesktopFans, _control is not null, gameRendering, fullScreen)
+            || _desktopFansRefused)
+        {
+            StopDesktopFans(restoreVendorMode: true);
+            return;
+        }
+
+        byte[]? curve;
+        var stepChanged = false;
+        if (_engine.DesktopFans == AutoTdpProtocol.DynamicFans)
+        {
+            _desktopFine ??= new FineFans();
+            var boost = CpuBoost.Read() ?? false;
+            var step = _desktopFine.Pick(now, temperature, null, 0, AutoTdpProtocol.DefaultTemperature, boost);
+            if (step != _desktopFineStep || _desktopCurve is null)
+            {
+                _desktopFineStep = step;
+                curve = FanCurves.Blend(step);
+                stepChanged = true;
+            }
+            else
+            {
+                curve = _desktopCurve;
+            }
+        }
+        else
+        {
+            curve = FanCurves.For(_engine.DesktopFans);
+            if (curve is null)
+            {
+                StopDesktopFans(restoreVendorMode: true);
+                return;
+            }
+
+            stepChanged = _desktopCurve is null || !curve.AsSpan().SequenceEqual(_desktopCurve);
+        }
+
+        if (_desktopFansApplied && !stepChanged && now - _desktopLastFans < Reassert)
+        {
+            return;
+        }
+
+        if (!_desktopFansApplied)
+        {
+            _desktopRestoreMode = _power.ReadVendorMode() ?? _power.DefaultVendorMode;
+            MarkHolding(_desktopRestoreMode.Value);
+        }
+
+        _desktopLastFans = now;
+        if (_power.SetFanCurve(curve))
+        {
+            var first = !_desktopFansApplied;
+            _desktopFansApplied = true;
+            _desktopFanFailures = 0;
+            _desktopCurve = curve;
+            if (first || stepChanged)
+            {
+                var detail = _engine.DesktopFans == AutoTdpProtocol.DynamicFans && _desktopFineStep is { } s
+                    ? $"step {s} of {FineFans.Steps}"
+                    : _engine.DesktopFans;
+                Log.Write($"Desktop fans: {detail}, {temperature?.ToString() ?? "?"} °C");
+            }
+
+            return;
+        }
+
+        _desktopFanFailures++;
+        if (_desktopFansApplied && _desktopFanFailures < 3)
+        {
+            Log.Write($"The firmware refused the desktop {_engine.DesktopFans} fan curve (attempt {_desktopFanFailures}); retrying");
+            return;
+        }
+
+        Log.Write($"The firmware refused the desktop {_engine.DesktopFans} fan curve, so the fans are left as they were");
+        _desktopFansRefused = true;
+        StopDesktopFans(restoreVendorMode: true);
+    }
+
+    private void StopDesktopFans(bool restoreVendorMode)
+    {
+        if (_desktopFansApplied && restoreVendorMode && _power is not null)
+        {
+            var mode = _desktopRestoreMode ?? _power.DefaultVendorMode;
+            _power.SetVendorMode(mode);
+            if (_control is null)
+            {
+                MarkHolding(null);
+            }
+        }
+
+        _desktopFansApplied = false;
+        _desktopFine = null;
+        _desktopFineStep = null;
+        _desktopCurve = null;
+        _desktopFanFailures = 0;
+    }
+
+    private bool IsGameRenderingForDesktop(FrameCounter.FrameRates? frames)
+    {
+        if (frames is null)
+        {
+            return false;
+        }
+
+        if (_suppressedFolder is not null)
+        {
+            var (suppressedFps, _, _) = GameFps(frames.Rendered, _suppressedFolder, null);
+            if (suppressedFps >= GameFrames)
+            {
+                return true;
+            }
+        }
+
+        if (_playerLibrary is { Length: > 0 } library)
+        {
+            var (libraryFps, _, _) = GameFps(frames.Rendered, null, library);
+            if (libraryFps >= GameFrames)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsFullScreenModeActive(DateTime now)
+    {
+        if (_sessionFullScreen && now - _sessionFullScreenAt <= SessionFullScreenLease)
+        {
+            return true;
+        }
+
+        try
+        {
+            return IsGamingFullScreenExperienceActive();
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
+
     private void Apply(Control control, int watts, int? temperature)
     {
-        var allowBoost = PowerLimits.AllowAcBoost(_engine.AcBoostBursts, control.Controller?.State);
-        var envelope = PowerLimits.Envelope(
+        var envelope = PowerLimits.DesiredEnvelope(
             watts,
-            allowBoost,
+            _engine.AcBoostBursts,
+            control.Controller?.State,
             CpuBoost.OnBattery(),
             temperature,
             TemperatureLimit(control));
@@ -762,7 +1012,7 @@ internal sealed partial class AutoTdpService : ServiceBase
             Log.Write($"The firmware refused {watts} W");
         }
 
-        control.LastAcBoost = allowBoost;
+        control.LastEnvelope = envelope;
         control.LastSet = MonotonicClock.UtcNow;
     }
 
@@ -883,7 +1133,7 @@ internal sealed partial class AutoTdpService : ServiceBase
         public bool OnBattery { get; set; }
 
         public DateTime LastSet { get; set; }
-        public bool LastAcBoost { get; set; }
+        public PowerEnvelope? LastEnvelope { get; set; }
         public DateTime LastFans { get; set; }
         public DateTime LastFrames { get; set; }
         public bool FansApplied { get; set; }
@@ -908,4 +1158,15 @@ internal sealed partial class AutoTdpService : ServiceBase
     [LibraryImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool OpenProcessToken(nint process, uint access, out nint token);
+
+    [LibraryImport("api-ms-win-gaming-experience-l1-1-0.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsGamingFullScreenExperienceActive();
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    private static partial nint RegisterPowerSettingNotification(nint recipient, in Guid powerSettingGuid, uint flags);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool UnregisterPowerSettingNotification(nint handle);
 }

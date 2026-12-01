@@ -42,6 +42,7 @@ internal sealed record RadeonState
     public const string ChillName = "chill";
     public const string SharpeningName = "sharpening";
     public const string FreeSyncName = "freesync";
+    public const string VariBrightName = "vari-bright";
 
     // The settings that take a number.
     public const string RsrSharpnessName = "rsr-sharpness";
@@ -56,7 +57,7 @@ internal sealed record RadeonState
     private const string RangeSuffix = "-range";
 
     /// <summary>The names of the settings switched on and off.</summary>
-    public static readonly string[] Switches = [RsrName, AfmfName, AntiLagName, ChillName, SharpeningName, FreeSyncName];
+    public static readonly string[] Switches = [RsrName, AfmfName, AntiLagName, ChillName, SharpeningName, FreeSyncName, VariBrightName];
 
     /// <summary>The names of the settings that take a number.</summary>
     public static readonly string[] Numbers = [RsrSharpnessName, ChillMinName, ChillMaxName, SharpeningStrengthName];
@@ -77,6 +78,7 @@ internal sealed record RadeonState
     public int? SharpeningStrength { get; init; }
     public RadeonRange? SharpeningRange { get; init; }
     public bool? FreeSync { get; init; }
+    public bool? VariBright { get; init; }
 
     /// <summary>Nothing known: before the first read, or where ADLX could not be used.</summary>
     public static RadeonState Unknown { get; } = new();
@@ -98,6 +100,7 @@ internal sealed record RadeonState
         Add(line, SharpeningStrengthName, SharpeningStrength);
         Add(line, SharpeningStrengthName + RangeSuffix, SharpeningRange);
         Add(line, FreeSyncName, FreeSync);
+        Add(line, VariBrightName, VariBright);
         return line.ToString();
     }
 
@@ -136,6 +139,7 @@ internal sealed record RadeonState
             SharpeningStrength = Number(pairs, SharpeningStrengthName),
             SharpeningRange = Range(pairs, SharpeningStrengthName + RangeSuffix),
             FreeSync = Flag(pairs, FreeSyncName),
+            VariBright = Flag(pairs, VariBrightName),
         };
     }
 

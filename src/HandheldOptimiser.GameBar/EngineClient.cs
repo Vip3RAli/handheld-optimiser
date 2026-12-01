@@ -47,6 +47,9 @@ namespace HandheldOptimiser.GameBar
         /// <summary>Whether AMD FreeSync (VRR) is enabled on a connected display, or null when not offered.</summary>
         public bool? FreeSync;
 
+        /// <summary>Whether AMD Vari-Bright is enabled on a connected display, or null when not offered.</summary>
+        public bool? VariBright;
+
         /// <summary>Whether Radeon Super Resolution is on, or null where it is not offered or not read yet.</summary>
         public bool? Rsr;
 
@@ -85,6 +88,9 @@ namespace HandheldOptimiser.GameBar
         /// <summary>The power limit and fans last chosen in Manual, offered again with no session running.</summary>
         public int ManualPowerLimit;
         public string ManualFans;
+
+        /// <summary>Fan curve used in Auto mode when not in a game or full screen mode.</summary>
+        public string DesktopFans;
 
         /// <summary>The GPU memory Windows has now, in GB with 0 for Auto, or null when not known.</summary>
         public int? GpuMemoryNow;
@@ -224,6 +230,17 @@ namespace HandheldOptimiser.GameBar
             {
                 [AutoTdpProtocol.Fields.Command] = JsonValue.CreateStringValue(AutoTdpProtocol.SetAcBoost),
                 [AutoTdpProtocol.Fields.AcBoostBursts] = JsonValue.CreateBooleanValue(allow)
+            }.Stringify();
+
+            return SendStarting(request);
+        }
+
+        public static EngineStatus SetDesktopFans(string fans)
+        {
+            var request = new JsonObject
+            {
+                [AutoTdpProtocol.Fields.Command] = JsonValue.CreateStringValue(AutoTdpProtocol.SetDesktopFans),
+                [AutoTdpProtocol.Fields.FanCurve] = string.IsNullOrEmpty(fans) ? JsonValue.CreateNullValue() : JsonValue.CreateStringValue(fans)
             }.Stringify();
 
             return SendStarting(request);
@@ -434,6 +451,7 @@ namespace HandheldOptimiser.GameBar
                 SharpeningStrength = (int?)Number(json, AutoTdpProtocol.Fields.SharpeningStrength),
                 SharpeningRange = Range(json, AutoTdpProtocol.Fields.SharpeningRange),
                 FreeSync = Flag(json, AutoTdpProtocol.Fields.FreeSync),
+                VariBright = Flag(json, AutoTdpProtocol.Fields.VariBright),
                 OverlayLevel = Text(json, AutoTdpProtocol.Fields.OverlayLevel),
                 OverlayCorner = Text(json, AutoTdpProtocol.Fields.OverlayCorner),
                 OverlayLayout = Text(json, AutoTdpProtocol.Fields.OverlayLayout),
@@ -445,6 +463,7 @@ namespace HandheldOptimiser.GameBar
                 Mode = Text(json, AutoTdpProtocol.Fields.Mode),
                 ManualPowerLimit = (int)(Number(json, AutoTdpProtocol.Fields.ManualPowerLimit) ?? 0),
                 ManualFans = Text(json, AutoTdpProtocol.Fields.ManualFans),
+                DesktopFans = Text(json, AutoTdpProtocol.Fields.DesktopFans),
                 BatteryCare = Flag(json, AutoTdpProtocol.Fields.BatteryCare),
                 PaddleAction = Text(json, AutoTdpProtocol.Fields.PaddleAction),
                 ControllerLighting = Text(json, AutoTdpProtocol.Fields.ControllerLighting),

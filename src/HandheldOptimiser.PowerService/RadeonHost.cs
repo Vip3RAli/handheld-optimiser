@@ -81,6 +81,7 @@ internal sealed class RadeonHost
         SharpeningStrength = state.SharpeningStrength,
         SharpeningRange = state.SharpeningRange?.ToArray(),
         FreeSync = state.FreeSync,
+        VariBright = state.VariBright,
     };
 
     /// <summary>A Radeon setting changed from the widget. Answered with the last status, its Error saying why not.</summary>

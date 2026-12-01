@@ -20,16 +20,23 @@ namespace HandheldOptimiser.GameBar
         // Glyphs from Segoe MDL2 Assets.
         private const string PlayGlyph = "";
         private const string PauseGlyph = "";
+        private const string VolumeGlyph = "";
+        private const string MuteGlyph = "";
 
         // How long a start waits for the player to answer: the browser takes a few seconds the first time.
         private const int StartTries = 40;
 
         private readonly DispatcherTimer _musicTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        private readonly DispatcherTimer _musicVolumeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         private MusicStatus _music = MusicStatus.Off;
         private string _musicArt = "";
         private bool _musicBusy;
         private bool _musicRefreshing;
         private bool _musicTimerHooked;
+        private bool _musicVolumeTimerHooked;
+        private bool _placingMusicVolume;
+        private bool _musicVolumeSliding;
+        private int _musicLastAudibleVolume = 80;
         private CancellationTokenSource _musicStartCancel;
 
         // Whether the list under the card is the player's playlists, which the My Playlists button folds away.
@@ -44,7 +51,8 @@ namespace HandheldOptimiser.GameBar
                 _musicTimer.Tick += (sender, e) => RefreshMusic();
             }
 
-            if (_loaded && (_widget == null || _widget.Visible) && MusicBody.Visibility == Visibility.Visible)
+            var musicVisible = MusicBody.Visibility == Visibility.Visible || MusicMiniPlayer.Visibility == Visibility.Visible;
+            if (_loaded && (_widget == null || _widget.Visible) && musicVisible)
             {
                 if (!_musicTimer.IsEnabled)
                 {
@@ -167,6 +175,7 @@ namespace HandheldOptimiser.GameBar
         private void OnMusicToggle(object sender, RoutedEventArgs e)
         {
             Unpress(sender);
+            MusicToggle.Content = _music.Playing ? PlayGlyph : PauseGlyph;
             SendMusic(AutoTdpProtocol.Music.Toggle);
         }
 
@@ -204,6 +213,8 @@ namespace HandheldOptimiser.GameBar
             MusicNote.Visibility = Visibility.Visible;
             SendMusic(AutoTdpProtocol.Music.Playlists, playlists: true);
         }
+
+        private void OnMusicClearList(object sender, RoutedEventArgs e) => ClearMusicList();
 
         private void ClearMusicList()
         {
@@ -276,9 +287,112 @@ namespace HandheldOptimiser.GameBar
 
         private void OnMusicItem(object sender, RoutedEventArgs e)
         {
-            if ((sender as Button)?.Tag is MusicItem item)
+            var button = sender as Button;
+            if (button != null && button.Tag is MusicItem item)
             {
+                MusicNote.Text = "Playing " + item.Title + "…";
+                MusicNote.Visibility = Visibility.Visible;
+                if (!_showingPlaylists)
+                {
+                    ClearMusicList();
+                }
+
                 SendMusic(AutoTdpProtocol.Music.Play, item.Kind, item.Id);
+            }
+        }
+
+        private void OnMusicVolumeChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_loaded || _placingMusicVolume)
+            {
+                return;
+            }
+
+            if (!_musicVolumeTimerHooked)
+            {
+                _musicVolumeTimerHooked = true;
+                _musicVolumeTimer.Tick += (s, args) => SendMusicVolume();
+            }
+
+            var volume = Math.Max(0, Math.Min(100, (int)Math.Round(MusicVolumeSlider.Value)));
+            if (volume > 0)
+            {
+                _musicLastAudibleVolume = volume;
+            }
+
+            _musicVolumeSliding = true;
+            UpdateMusicVolumeDisplay(volume, volume == 0);
+            _musicVolumeTimer.Stop();
+            _musicVolumeTimer.Start();
+        }
+
+        private void OnMusicMute(object sender, RoutedEventArgs e)
+        {
+            Unpress(sender);
+            var current = Math.Max(0, Math.Min(100, (int)Math.Round(MusicVolumeSlider.Value)));
+            var target = current > 0 ? 0 : (_musicLastAudibleVolume > 0 ? _musicLastAudibleVolume : 80);
+            _musicVolumeTimer.Stop();
+            _musicVolumeSliding = false;
+            PlaceMusicVolume(target, target == 0);
+            SendMusicVolumeImmediate(target);
+        }
+
+        private void SendMusicVolume()
+        {
+            _musicVolumeTimer.Stop();
+            var target = Math.Max(0, Math.Min(100, (int)Math.Round(MusicVolumeSlider.Value)));
+            _musicVolumeSliding = false;
+            SendMusicVolumeImmediate(target);
+        }
+
+        private async void SendMusicVolumeImmediate(int volume)
+        {
+            try
+            {
+                var status = await Task.Run(() => MusicClient.Ask(AutoTdpProtocol.Music.Volume, volume: volume));
+                if (_loaded && !_musicVolumeSliding)
+                {
+                    status.Items = status.Items ?? _music.Items;
+                    ShowMusic(status);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void FlushMusicVolume()
+        {
+            if (_musicVolumeSliding)
+            {
+                SendMusicVolume();
+            }
+        }
+
+        private void PlaceMusicVolume(int volume, bool muted)
+        {
+            if (volume > 0)
+            {
+                _musicLastAudibleVolume = volume;
+            }
+
+            _placingMusicVolume = true;
+            MusicVolumeSlider.Value = volume;
+            _placingMusicVolume = false;
+            UpdateMusicVolumeDisplay(volume, muted);
+        }
+
+        private void UpdateMusicVolumeDisplay(int volume, bool muted)
+        {
+            var isMuted = muted || volume == 0;
+            if (MusicVolumeValue != null)
+            {
+                MusicVolumeValue.Text = isMuted ? "Muted" : volume + "%";
+            }
+
+            if (MusicMute != null)
+            {
+                MusicMute.Content = isMuted ? MuteGlyph : VolumeGlyph;
             }
         }
 
@@ -323,9 +437,11 @@ namespace HandheldOptimiser.GameBar
             var listChanged = !ReferenceEquals(status.Items, _music.Items);
             _music = status;
 
+            var active = status.Running && status.SignedIn;
             MusicStart.Visibility = Shown(!status.Running);
             MusicSignIn.Visibility = Shown(status.Running && !status.SignedIn);
-            MusicPlayer.Visibility = Shown(status.Running && status.SignedIn);
+            MusicMiniPlayer.Visibility = Shown(active);
+            MusicPlayer.Visibility = Shown(active);
 
             MusicNote.Text = status.Error
                 ?? (!status.Running ? "Plays YouTube Music in the background. Sign in once, then play and pick music from here."
@@ -334,14 +450,24 @@ namespace HandheldOptimiser.GameBar
                 : "");
             MusicNote.Visibility = Shown(MusicNote.Text.Length > 0);
 
-            if (!status.Running || !status.SignedIn)
+            if (!active)
             {
                 MusicItems.Children.Clear();
                 _musicArt = "";
                 MusicArt.Source = null;
+                MusicArtPlaceholder.Visibility = Visibility.Visible;
                 _showingPlaylists = false;
                 MusicPlaylistsTile.IsChecked = false;
+                if (MusicBody.Visibility != Visibility.Visible)
+                {
+                    _musicTimer.Stop();
+                }
                 return;
+            }
+
+            if (_loaded && (_widget == null || _widget.Visible) && !_musicTimer.IsEnabled)
+            {
+                _musicTimer.Start();
             }
 
             var playing = status.Title.Length > 0;
@@ -349,6 +475,13 @@ namespace HandheldOptimiser.GameBar
             MusicArtist.Text = playing ? status.Artist : "Pick a playlist or search";
             MusicToggle.Content = status.Playing ? PauseGlyph : PlayGlyph;
             MusicProgress.Value = status.Duration > 0 ? Math.Min(1, status.Position / status.Duration) : 0;
+            MusicPosition.Text = status.Duration > 0 ? FormatTime(status.Position) : "";
+            MusicDuration.Text = status.Duration > 0 ? FormatTime(status.Duration) : "";
+
+            if (!_musicVolumeSliding)
+            {
+                PlaceMusicVolume(status.Volume, status.Muted);
+            }
 
             if (status.Art != _musicArt)
             {
@@ -358,19 +491,33 @@ namespace HandheldOptimiser.GameBar
                     : null;
             }
 
+            MusicArtPlaceholder.Visibility = Shown(MusicArt.Source == null);
+
             if (listChanged)
             {
                 ShowMusicItems(status);
             }
         }
 
+        private static string FormatTime(double seconds)
+        {
+            var total = Math.Max(0, (int)Math.Floor(seconds));
+            var mins = total / 60;
+            var secs = total % 60;
+            return mins + ":" + (secs < 10 ? "0" + secs : secs.ToString());
+        }
+
         private void ShowMusicItems(MusicStatus status)
         {
             MusicItems.Children.Clear();
-            if (status.Items == null)
+            if (status.Items == null || status.Items.Count == 0)
             {
+                MusicItemsHeader.Visibility = Visibility.Collapsed;
                 return;
             }
+
+            MusicItemsHeading.Text = (_showingPlaylists ? "MY PLAYLISTS" : "SEARCH RESULTS") + " (" + status.Items.Count + ")";
+            MusicItemsHeader.Visibility = Visibility.Visible;
 
             foreach (var item in status.Items)
             {

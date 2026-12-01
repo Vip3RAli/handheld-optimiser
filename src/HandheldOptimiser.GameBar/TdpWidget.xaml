@@ -9,12 +9,16 @@
     </Page.Background>
 
     <!-- Quiet glass: faint cards with hairline edges, neutral text, and one jade accent that is only ever on
-         something the player can press or drag (switches, sliders, the chosen segment). No gradients. -->
+         something the player can press or drag (switches, sliders, the chosen segment). -->
     <Page.Resources>
         <SolidColorBrush x:Key="Accent" Color="#10B981" />
         <SolidColorBrush x:Key="AccentBright" Color="#34D399" />
         <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="AccentPillBg" Color="#1A10B981" />
+        <SolidColorBrush x:Key="AccentPillBorder" Color="#3D10B981" />
         <SolidColorBrush x:Key="CardFill" Color="#0AFFFFFF" />
+        <SolidColorBrush x:Key="InputFill" Color="#0DFFFFFF" />
+        <SolidColorBrush x:Key="RowFill" Color="#08FFFFFF" />
         <SolidColorBrush x:Key="Hairline" Color="#12FFFFFF" />
         <SolidColorBrush x:Key="Divider" Color="#14FFFFFF" />
         <SolidColorBrush x:Key="Track" Color="#1FFFFFFF" />
@@ -32,9 +36,17 @@
             <Setter Property="Background" Value="{StaticResource CardFill}" />
             <Setter Property="BorderBrush" Value="{StaticResource Hairline}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Padding" Value="14,11,14,8" />
-            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="14,12,14,10" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+
+        <Style x:Key="CardIcon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{StaticResource AccentBright}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,8,0" />
         </Style>
 
         <Style x:Key="CardTitle" TargetType="TextBlock">
@@ -44,6 +56,47 @@
             <Setter Property="Foreground" Value="{StaticResource Muted}" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+
+        <Style x:Key="SummaryTile" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource InputFill}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Hairline}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="10,7" />
+        </Style>
+
+        <Style x:Key="SummaryLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="CharacterSpacing" Value="30" />
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        </Style>
+
+        <Style x:Key="SummaryValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="Margin" Value="0,2,0,0" />
+        </Style>
+
+        <Style x:Key="ValuePill" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource AccentPillBg}" />
+            <Setter Property="BorderBrush" Value="{StaticResource AccentPillBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="SectionRow" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource RowFill}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Hairline}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="Margin" Value="0,4,0,0" />
         </Style>
 
         <!-- One setting: its name at the left, its control at the right, tall enough for a thumb. -->
@@ -94,11 +147,11 @@
 
         <!-- The strip a row of segments sits in. -->
         <Style x:Key="Bar" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource ControlFill}" />
+            <Setter Property="Background" Value="{StaticResource InputFill}" />
             <Setter Property="BorderBrush" Value="{StaticResource Hairline}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="2" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="3" />
         </Style>
 
         <!-- One choice in a bar: the chosen one is the accent. -->
@@ -107,8 +160,8 @@
             <Setter Property="Foreground" Value="{StaticResource Muted}" />
             <Setter Property="FontSize" Value="12.5" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Height" Value="30" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Height" Value="34" />
             <Setter Property="MinWidth" Value="56" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="Margin" Value="1,0" />
@@ -191,8 +244,8 @@
 
         <!-- A stick colour: a dot of that colour, with a ring round the one in use. Its Background is the colour. -->
         <Style x:Key="Swatch" TargetType="ToggleButton">
-            <Setter Property="Width" Value="28" />
-            <Setter Property="Height" Value="28" />
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="UseSystemFocusVisuals" Value="True" />
@@ -225,8 +278,8 @@
                                     </VisualState>
                                 </VisualStateGroup>
                             </VisualStateManager.VisualStateGroups>
-                            <Ellipse x:Name="Ring" Width="24" Height="24" Stroke="{StaticResource SwatchRing}" StrokeThickness="2" Opacity="0" />
-                            <Ellipse Width="16" Height="16" Fill="{TemplateBinding Background}" />
+                            <Ellipse x:Name="Ring" Width="28" Height="28" Stroke="{StaticResource SwatchRing}" StrokeThickness="2" Opacity="0" />
+                            <Ellipse Width="20" Height="20" Fill="{TemplateBinding Background}" />
                         </Grid>
                     </ControlTemplate>
                 </Setter.Value>
@@ -271,7 +324,7 @@
             <Setter Property="Background" Value="{StaticResource ControlFill}" />
             <Setter Property="BorderBrush" Value="{StaticResource Hairline}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="CornerRadius" Value="8" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="FocusVisualPrimaryBrush" Value="{StaticResource AccentBright}" />
         </Style>
@@ -333,7 +386,6 @@
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
                                             <Grid>
-                                                <!-- A soft edge under the thumb, standing in for a drop shadow. -->
                                                 <Ellipse Fill="{StaticResource ThumbShadow}">
                                                     <Ellipse.RenderTransform>
                                                         <TranslateTransform Y="1" />
@@ -373,16 +425,59 @@
         </Style>
     </Page.Resources>
 
-    <!-- Game Bar draws its own frame and title bar, so the page starts with the telemetry bar. -->
     <!-- Up and down on the D-pad are worked out by ColumnNavigation, as Game Bar's own guess skipped sliders. -->
     <ScrollViewer VerticalScrollBarVisibility="Auto" PreviewKeyDown="OnPageKey">
-        <StackPanel x:Name="PageRows" Padding="12,6,12,4">
+        <StackPanel x:Name="PageRows" Padding="12,8,12,6">
 
-            <!-- ===== Telemetry: three readouts docked into one bar, with a line between them. While TDP Engine
-                 is off, or has something to say that the numbers do not, a plain line takes or joins their place. ===== -->
-            <TextBlock Style="{StaticResource CardTitle}" Text="TELEMETRY HUD" Margin="4,0,0,6" />
-            <Border Style="{StaticResource Card}" Padding="0">
+            <!-- ===== TDP Engine Stats & Live Telemetry ===== -->
+            <Border Style="{StaticResource Card}" Padding="14,12,14,0">
                 <StackPanel>
+                    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="0,0,0,8" Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource CardIcon}" Text="&#xE9D9;" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="TDP ENGINE STATS" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 2x2 Active Config Grid -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Border Style="{StaticResource SummaryTile}" Margin="0,0,4,4">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource SummaryLabel}" Text="TDP / POWER" />
+                                <TextBlock x:Name="SummaryTdp" Style="{StaticResource SummaryValue}" Foreground="{StaticResource AccentBright}" Text="Auto TDP" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="1" Style="{StaticResource SummaryTile}" Margin="4,0,0,4">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource SummaryLabel}" Text="FRAME CAP" />
+                                <TextBlock x:Name="SummaryFps" Style="{StaticResource SummaryValue}" Text="Unlocked" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Row="1" Style="{StaticResource SummaryTile}" Margin="0,4,4,0">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource SummaryLabel}" Text="FAN CURVE" />
+                                <TextBlock x:Name="SummaryFan" Style="{StaticResource SummaryValue}" Text="Default" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource SummaryTile}" Margin="4,4,0,0">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource SummaryLabel}" Text="CPU BOOST" />
+                                <TextBlock x:Name="SummaryCpu" Style="{StaticResource SummaryValue}" Foreground="{StaticResource Muted}" Text="Off" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Live Telemetry Bar (visible while TDP Engine is running) -->
+                    <Border x:Name="ReadoutsDivider" Height="1" Background="{StaticResource Divider}" />
                     <Grid x:Name="Readouts">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -393,7 +488,7 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="6,9,6,10">
                             <TextBlock Style="{StaticResource ReadoutName}" Text="POWER" />
-                            <TextBlock Style="{StaticResource ReadoutValue}">
+                            <TextBlock Style="{StaticResource ReadoutValue}" Foreground="{StaticResource AccentBright}">
                                 <Run x:Name="WattsValue" /><Run x:Name="WattsUnit" FontSize="12" FontWeight="Normal" Foreground="{StaticResource Muted}" />
                             </TextBlock>
                         </StackPanel>
@@ -412,8 +507,8 @@
                             </TextBlock>
                         </StackPanel>
                     </Grid>
-                    <Border x:Name="StateLine" BorderBrush="{StaticResource Divider}" Padding="14,9">
-                        <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource Muted}">
+                    <Border x:Name="StateLine" BorderBrush="{StaticResource Divider}" Padding="2,9,2,10">
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}">
                             <Run x:Name="StateName" Foreground="{StaticResource Text}" FontWeight="SemiBold" /><Run x:Name="StateDetail" />
                         </TextBlock>
                     </Border>
@@ -426,11 +521,69 @@
                 <StackPanel>
                     <Button Style="{StaticResource Fold}" Click="OnFold" Tag="MusicBody">
                         <Grid Margin="0,0,0,4">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="MUSIC" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource CardIcon}" Text="&#xE8D6;" />
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="MUSIC" />
+                            </StackPanel>
                             <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center"
                                        FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Muted}" Text="&#xE70E;" />
                         </Grid>
                     </Button>
+
+                    <!-- Stays visible when the card is collapsed once the player is active: art, transport, and volume. -->
+                    <StackPanel x:Name="MusicMiniPlayer" Visibility="Collapsed">
+                        <Grid Margin="0,2,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="96" Height="96" CornerRadius="8" Background="#1AFFFFFF">
+                                <Grid>
+                                    <TextBlock x:Name="MusicArtPlaceholder" Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets"
+                                               FontSize="28" Foreground="{StaticResource Muted}" Opacity="0.45"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Image x:Name="MusicArt" Stretch="UniformToFill" />
+                                </Grid>
+                            </Border>
+                            <!-- Beside the art, centred: the song, the buttons that act on it, and how far in it is. -->
+                            <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="MusicTitle" Style="{StaticResource Label}" TextWrapping="Wrap" MaxLines="2"
+                                           TextTrimming="CharacterEllipsis" TextAlignment="Center" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="MusicArtist" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"
+                                           TextAlignment="Center" HorizontalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+                                    <ToggleButton Style="{StaticResource RoundControl}" Click="OnMusicPrevious"
+                                                  Content="&#xE892;" AutomationProperties.Name="Previous" />
+                                    <ToggleButton x:Name="MusicToggle" Style="{StaticResource RoundControl}" Click="OnMusicToggle"
+                                                  Content="&#xE768;" AutomationProperties.Name="Play or pause" />
+                                    <ToggleButton Style="{StaticResource RoundControl}" Click="OnMusicNext"
+                                                  Content="&#xE893;" AutomationProperties.Name="Next" />
+                                </StackPanel>
+                                <ProgressBar x:Name="MusicProgress" Height="3" Margin="0,10,0,0" Minimum="0" Maximum="1"
+                                             Foreground="{StaticResource Accent}" Background="{StaticResource Track}" />
+                                <Grid Margin="0,3,0,0">
+                                    <TextBlock x:Name="MusicPosition" Style="{StaticResource Note}" HorizontalAlignment="Left" />
+                                    <TextBlock x:Name="MusicDuration" Style="{StaticResource Note}" HorizontalAlignment="Right" />
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Style="{StaticResource Row}" Margin="0,2,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ToggleButton x:Name="MusicMute" Style="{StaticResource RoundControl}" Width="32" Height="32"
+                                          CornerRadius="16" Margin="0,0,10,0" Content="&#xE767;" Click="OnMusicMute"
+                                          AutomationProperties.Name="Mute or unmute music" />
+                            <Slider x:Name="MusicVolumeSlider" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Slim}"
+                                    Minimum="0" Maximum="100" StepFrequency="5" SmallChange="5" LargeChange="10" Value="100"
+                                    Padding="0,0,48,0" ValueChanged="OnMusicVolumeChanged" AutomationProperties.Name="Music volume" />
+                            <TextBlock x:Name="MusicVolumeValue" Grid.Column="2" Style="{StaticResource Amount}"
+                                       MinWidth="42" TextAlignment="Right" Text="100%" IsHitTestVisible="False" />
+                        </Grid>
+                    </StackPanel>
 
                     <StackPanel x:Name="MusicBody" Visibility="Visible">
                         <TextBlock x:Name="MusicNote" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,2,0,8" />
@@ -443,32 +596,6 @@
                         </Border>
 
                         <StackPanel x:Name="MusicPlayer" Visibility="Collapsed">
-                            <Grid Margin="0,2,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Border Width="96" Height="96" CornerRadius="8" Background="#1AFFFFFF">
-                                    <Image x:Name="MusicArt" Stretch="UniformToFill" />
-                                </Border>
-                                <!-- Beside the art, centred: the song, the buttons that act on it, and how far in it is. -->
-                                <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock x:Name="MusicTitle" Style="{StaticResource Label}" TextWrapping="Wrap" MaxLines="2"
-                                               TextTrimming="CharacterEllipsis" TextAlignment="Center" HorizontalAlignment="Center" />
-                                    <TextBlock x:Name="MusicArtist" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"
-                                               TextAlignment="Center" HorizontalAlignment="Center" />
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
-                                        <ToggleButton Style="{StaticResource RoundControl}" Click="OnMusicPrevious"
-                                                      Content="&#xE892;" AutomationProperties.Name="Previous" />
-                                        <ToggleButton x:Name="MusicToggle" Style="{StaticResource RoundControl}" Click="OnMusicToggle"
-                                                      Content="&#xE768;" AutomationProperties.Name="Play or pause" />
-                                        <ToggleButton Style="{StaticResource RoundControl}" Click="OnMusicNext"
-                                                      Content="&#xE893;" AutomationProperties.Name="Next" />
-                                    </StackPanel>
-                                    <ProgressBar x:Name="MusicProgress" Height="3" Margin="0,10,0,0" Minimum="0" Maximum="1" />
-                                </StackPanel>
-                            </Grid>
-
                             <Grid Margin="0,10,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -493,7 +620,14 @@
                             </Border>
 
                             <!-- The songs or playlists last asked for, made in the code. -->
-                            <StackPanel x:Name="MusicItems" Margin="0,6,0,0" />
+                            <Grid x:Name="MusicItemsHeader" Margin="0,8,0,2" Visibility="Collapsed">
+                                <TextBlock x:Name="MusicItemsHeading" Style="{StaticResource CardTitle}" Margin="0" VerticalAlignment="Center" />
+                                <Button x:Name="MusicClearList" Style="{StaticResource Fold}" HorizontalAlignment="Right"
+                                        Click="OnMusicClearList" AutomationProperties.Name="Clear list">
+                                    <TextBlock Style="{StaticResource Note}" Foreground="{StaticResource AccentBright}" Text="Clear" />
+                                </Button>
+                            </Grid>
+                            <StackPanel x:Name="MusicItems" Margin="0,2,0,0" />
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>
@@ -504,7 +638,10 @@
                 <StackPanel>
                     <Button Style="{StaticResource Fold}" Click="OnFold" Tag="PerformanceBody">
                         <Grid Margin="0,0,0,4">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="PERFORMANCE &amp; POWER" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource CardIcon}" Text="&#xE945;" />
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="PERFORMANCE &amp; POWER" />
+                            </StackPanel>
                             <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center"
                                        FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Muted}" Text="&#xE70E;" />
                         </Grid>
@@ -514,18 +651,20 @@
 
                     <!-- On is Auto: TDP Engine picks the power limit and fans, and the frame rate and CPU boost are
                          the player's. Off is Manual: the player picks them. Saved by TDP Engine, for every game. -->
-                    <Grid Style="{StaticResource Row}">
-                        <StackPanel VerticalAlignment="Center" Margin="0,0,60,0">
-                            <TextBlock Style="{StaticResource Label}" Text="Auto TDP &amp; Fans" />
-                            <TextBlock x:Name="ModeNote" Style="{StaticResource Note}" Text="Scales power and fans automatically" />
-                        </StackPanel>
-                        <ToggleSwitch x:Name="ModeSwitch" Style="{StaticResource RowSwitch}" Toggled="OnMode" />
-                    </Grid>
+                    <Border Style="{StaticResource SectionRow}">
+                        <Grid Style="{StaticResource Row}">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,60,0">
+                                <TextBlock Style="{StaticResource Label}" Text="Auto TDP &amp; Fans" />
+                                <TextBlock x:Name="ModeNote" Style="{StaticResource Note}" Text="Scales power and fans automatically" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="ModeSwitch" Style="{StaticResource RowSwitch}" Toggled="OnMode" />
+                        </Grid>
+                    </Border>
 
                     <!-- Stops: None (Off in Manual), 30, 40, 45, 50, 60, 72, 90 and 120 fps. The choice is sent once the slider
                          stops moving, so passing over 30 on the way to 60 changes nothing. Under it, the two ends
                          and, between them, the stop it is on. -->
-                    <Grid Style="{StaticResource Row}" Margin="0,4,0,0">
+                    <Grid Style="{StaticResource Row}" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -536,30 +675,36 @@
                                     Value="0" Style="{StaticResource Slim}" ValueChanged="OnFrameRateSlider" />
                             <Grid Margin="0,-4,0,0">
                                 <TextBlock x:Name="FrameRateLowest" Style="{StaticResource Note}" Text="None" />
-                                <TextBlock x:Name="FrameRateValue" Style="{StaticResource Note}" Foreground="{StaticResource Text}"
-                                           HorizontalAlignment="Center" Text="Off" />
+                                <TextBlock x:Name="FrameRateValue" Style="{StaticResource Note}" Foreground="{StaticResource AccentBright}"
+                                           FontWeight="SemiBold" HorizontalAlignment="Center" Text="Off" />
                                 <TextBlock Style="{StaticResource Note}" Text="120" HorizontalAlignment="Right" />
                             </Grid>
                         </StackPanel>
                     </Grid>
 
-                    <!-- Manual only. With a frame rate, the most TDP Engine may use; with frame rate Off, a limit held as it is. -->
-                    <Grid x:Name="PowerLabel" Style="{StaticResource Row}" Margin="0,4,0,0">
-                        <TextBlock Style="{StaticResource Label}" Text="Power Limit" />
-                        <TextBlock x:Name="PowerValue" Style="{StaticResource Amount}" Text="Auto" />
-                    </Grid>
-                    <Grid x:Name="PowerRow">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <!-- Auto sends 0: TDP Engine's usual range, or Armoury Crate's own limit. -->
-                        <Border Style="{StaticResource Bar}" VerticalAlignment="Top">
-                            <ToggleButton x:Name="AutoPower" Style="{StaticResource Tile}" Margin="0" Tag="0" Click="OnPowerLimit" Content="Auto" />
+                    <!-- Manual only: quick power presets + full-width power slider. -->
+                    <Grid x:Name="PowerLabel" Style="{StaticResource Row}" Margin="0,6,0,0">
+                        <TextBlock Style="{StaticResource Label}" Text="Power Limit (TDP)" />
+                        <Border Style="{StaticResource ValuePill}" HorizontalAlignment="Right">
+                            <TextBlock x:Name="PowerValue" FontSize="12" FontWeight="Bold" Foreground="{StaticResource AccentBright}" Text="Auto" />
                         </Border>
-                        <!-- From TDP Engine's lowest limit to the Ally's highest (30 W plugged in, 25 W on battery), a watt a step. Left and right on
-                             the D-pad move it once it has focus; the choice is sent when it stops moving. -->
-                        <StackPanel Grid.Column="1" Margin="14,0,0,0">
+                    </Grid>
+                    <Border x:Name="PowerPresetsRow" Style="{StaticResource Bar}" Margin="0,2,0,6">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ToggleButton x:Name="PresetSilent" Style="{StaticResource Tile}" MinWidth="0" Tag="10" Click="OnPowerLimit" Content="10W Silent" />
+                            <ToggleButton x:Name="PresetBalanced" Grid.Column="1" Style="{StaticResource Tile}" MinWidth="0" Tag="15" Click="OnPowerLimit" Content="15W Bal" />
+                            <ToggleButton x:Name="PresetTurbo" Grid.Column="2" Style="{StaticResource Tile}" MinWidth="0" Tag="25" Click="OnPowerLimit" Content="25W Turbo" />
+                            <ToggleButton x:Name="AutoPower" Grid.Column="3" Style="{StaticResource Tile}" MinWidth="0" Tag="0" Click="OnPowerLimit" Content="Auto" />
+                        </Grid>
+                    </Border>
+                    <Grid x:Name="PowerRow">
+                        <StackPanel>
                             <Slider x:Name="PowerSlider" Minimum="7" Maximum="30" StepFrequency="1" SmallChange="1" LargeChange="5"
                                     Value="15" Style="{StaticResource Slim}" ValueChanged="OnPowerSlider" />
                             <Grid Margin="0,-4,0,0">
@@ -569,17 +714,31 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Manual only, as TDP Engine runs the fans in Auto. Stops from left to right: Auto (TDP Engine's own), Quiet, Default (the Ally's own), Cool and Max. -->
-                    <Grid x:Name="FanRow" Style="{StaticResource Row}" Margin="0,4,0,0" Visibility="Collapsed">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource Label}" Text="Fan Curve" />
-                        <Slider x:Name="FanSlider" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Slim}" Margin="18,0,0,0" Padding="0,0,66,0" />
-                        <TextBlock x:Name="FanValue" Grid.Column="2" Style="{StaticResource Amount}" MinWidth="58" TextAlignment="Right" />
-                    </Grid>
+                    <!-- In Manual, sets the session fan curve. In Auto, stays visible and controls desktop fans outside games and full screen. -->
+                    <StackPanel Margin="0,6,0,0">
+                        <Grid x:Name="FanRow" Style="{StaticResource Row}">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource Label}" Text="Fan Curve" />
+                                <TextBlock x:Name="FanNote" Style="{StaticResource Note}" Text="Desktop only (paused in games)" Visibility="Collapsed" />
+                            </StackPanel>
+                        </Grid>
+                        <Border Style="{StaticResource Bar}">
+                            <Grid x:Name="FanButtons">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ToggleButton Style="{StaticResource Tile}" MinWidth="0" Tag="dynamic" Click="OnFanCurve" Content="Auto" />
+                                <ToggleButton Grid.Column="1" Style="{StaticResource Tile}" MinWidth="0" Tag="quiet" Click="OnFanCurve" Content="Quiet" />
+                                <ToggleButton Grid.Column="2" Style="{StaticResource Tile}" MinWidth="0" Tag="" Click="OnFanCurve" Content="Default" />
+                                <ToggleButton Grid.Column="3" Style="{StaticResource Tile}" MinWidth="0" Tag="cool" Click="OnFanCurve" Content="Cool" />
+                                <ToggleButton Grid.Column="4" Style="{StaticResource Tile}" MinWidth="0" Tag="full" Click="OnFanCurve" Content="Max" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
 
                     <!-- On or off for the power source in use. Not known while TDP Engine is not running: the switch
                          then shows off with a line saying so, and turning it on starts TDP Engine. The player's in Auto and Manual
@@ -600,7 +759,7 @@
                     <!-- Opt-in short-term 43/53 W bursts while plugged in (keeps flat limits when off or on battery). -->
                     <Grid x:Name="AcBoostRow" Style="{StaticResource Row}" Margin="0,4,0,0" Visibility="Collapsed">
                         <StackPanel VerticalAlignment="Center" Margin="0,0,60,0">
-                            <TextBlock Style="{StaticResource Label}" Text="AC Boost Bursts" />
+                            <TextBlock Style="{StaticResource Label}" Text="AC Boost" />
                             <TextBlock Style="{StaticResource Note}" Text="Allow 43/53 W short bursts on charger" />
                         </StackPanel>
                         <ToggleSwitch x:Name="AcBoostSwitch" Style="{StaticResource RowSwitch}" Toggled="OnAcBoost" />
@@ -648,14 +807,17 @@
             <Border x:Name="ControllerRow" Style="{StaticResource Card}" Visibility="Collapsed">
                 <StackPanel>
                     <Button Style="{StaticResource Fold}" Click="OnFold" Tag="HardwareBody">
-                        <Grid Margin="0,0,0,4">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="HARDWARE &amp; INPUT" />
+                        <Grid Margin="0,0,0,3">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource CardIcon}" Text="&#xE7FC;" />
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="HARDWARE &amp; INPUT" />
+                            </StackPanel>
                             <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center"
-                                       FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Muted}" Text="&#xE70E;" />
+                                       FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Muted}" Text="&#xE70D;" />
                         </Grid>
                     </Button>
 
-                    <StackPanel x:Name="HardwareBody" Visibility="Visible">
+                    <StackPanel x:Name="HardwareBody" Visibility="Collapsed">
 
                     <!-- On is Gamepad, off is Desktop (the controller works the mouse and keyboard). The line under
                          the name shows only while the mode is not known, when the switch's off means nothing. -->
@@ -675,25 +837,39 @@
                     </Grid>
 
                     <!-- Off, Low, Medium, High and Battery, which colours the rings by the charge. -->
-                    <Grid Style="{StaticResource Row}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource Label}" Text="Stick LED Brightness" />
-                        <Slider x:Name="LightingSlider" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Slim}" Margin="18,0,0,0" Padding="0,0,66,0" />
-                        <TextBlock x:Name="LightingValue" Grid.Column="2" Style="{StaticResource Amount}" MinWidth="58" TextAlignment="Right" />
-                    </Grid>
+                    <StackPanel Margin="0,4,0,0">
+                        <Grid Style="{StaticResource Row}">
+                            <TextBlock Style="{StaticResource Label}" Text="Stick LED Brightness" />
+                            <TextBlock x:Name="LightingValue" Style="{StaticResource Amount}" />
+                        </Grid>
+                        <Border Style="{StaticResource Bar}">
+                            <Grid x:Name="LightingButtons">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ToggleButton Style="{StaticResource Tile}" MinWidth="0" Tag="off" Click="OnLighting" Content="Off" />
+                                <ToggleButton Grid.Column="1" Style="{StaticResource Tile}" MinWidth="0" Tag="low" Click="OnLighting" Content="Low" />
+                                <ToggleButton Grid.Column="2" Style="{StaticResource Tile}" MinWidth="0" Tag="medium" Click="OnLighting" Content="Med" />
+                                <ToggleButton Grid.Column="3" Style="{StaticResource Tile}" MinWidth="0" Tag="high" Click="OnLighting" Content="High" />
+                                <ToggleButton Grid.Column="4" Style="{StaticResource Tile}" MinWidth="0" Tag="battery" Click="OnLighting" Content="Batt"
+                                              AutomationProperties.Name="Battery" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
 
-                    <!-- One dot for each colour, made in the code from the colours TDP Engine knows. Battery colours
-                         the rings by the charge, so the colour only counts in the other modes. The dots end at the
-                         card's right edge, where the D-pad coming down the column of switches finds them. -->
-                    <Grid Style="{StaticResource Row}">
+                    <!-- Circular swatch wheel for the stick LED colour, built in code from the colours TDP Engine knows. -->
+                    <Grid Style="{StaticResource Row}" Margin="0,4,0,0">
                         <TextBlock Style="{StaticResource Label}" Text="Stick Colour" />
                         <TextBlock x:Name="ColourValue" Style="{StaticResource Amount}" />
                     </Grid>
-                    <StackPanel x:Name="ColourSwatches" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,-4,-6,6" />
+                    <Border Width="140" Height="140" CornerRadius="70" Background="{StaticResource ControlFill}"
+                            BorderBrush="{StaticResource Hairline}" BorderThickness="1" HorizontalAlignment="Center" Margin="0,4,0,8">
+                        <Canvas x:Name="ColourSwatches" Width="140" Height="140" />
+                    </Border>
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -706,14 +882,17 @@
                 <StackPanel>
                     <!-- The header folds the card open and shut. Like every card it starts open (2026-11-14). -->
                     <Button Style="{StaticResource Fold}" Click="OnFold" Tag="RadeonBody">
-                        <Grid Margin="0,0,0,4">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="GRAPHICS &amp; UPSCALING" />
+                        <Grid Margin="0,0,0,3">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource CardIcon}" Text="&#xE7F4;" />
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="GRAPHICS &amp; UPSCALING" />
+                            </StackPanel>
                             <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center"
-                                       FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Muted}" Text="&#xE70E;" />
+                                       FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Muted}" Text="&#xE70D;" />
                         </Grid>
                     </Button>
 
-                    <StackPanel x:Name="RadeonBody" Visibility="Visible">
+                    <StackPanel x:Name="RadeonBody" Visibility="Collapsed">
                         <StackPanel x:Name="RsrRow" Visibility="Collapsed">
                             <Grid Style="{StaticResource Row}">
                                 <StackPanel VerticalAlignment="Center" Margin="0,0,60,0">
@@ -813,6 +992,14 @@
                             </StackPanel>
                             <ToggleSwitch x:Name="FreeSyncSwitch" Style="{StaticResource RowSwitch}" Tag="freesync" Toggled="OnRadeon" />
                         </Grid>
+
+                        <Grid x:Name="VariBrightRow" Style="{StaticResource Row}" Visibility="Collapsed" Margin="0,4,0,0">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,60,0">
+                                <TextBlock Style="{StaticResource Label}" Text="AMD Vari-Bright" />
+                                <TextBlock Style="{StaticResource Note}" Text="Adjusts brightness on battery. Off for accurate darks" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="VariBrightSwitch" Style="{StaticResource RowSwitch}" Tag="vari-bright" Toggled="OnRadeon" />
+                        </Grid>
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -821,20 +1008,25 @@
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <Button Style="{StaticResource Fold}" Click="OnFold" Tag="OverlayBody">
-                        <Grid Margin="0,0,0,4">
-                            <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="OVERLAY" />
+                        <Grid Margin="0,0,0,3">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource CardIcon}" Text="&#xE7B3;" />
+                                <TextBlock Style="{StaticResource CardTitle}" Margin="0" Text="OVERLAY &amp; DOCKED HUD" />
+                            </StackPanel>
                             <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center"
-                                       FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Muted}" Text="&#xE70E;" />
+                                       FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Muted}" Text="&#xE70D;" />
                         </Grid>
                     </Button>
 
-                    <StackPanel x:Name="OverlayBody" Visibility="Visible">
+                    <StackPanel x:Name="OverlayBody" Visibility="Collapsed">
 
                     <!-- On shows the overlay at the size it had last. Off while TDP Engine is not running. -->
-                    <Grid Style="{StaticResource Row}">
-                        <TextBlock Style="{StaticResource Label}" Margin="0,0,60,0" Text="OSD Overlay" />
-                        <ToggleSwitch x:Name="OverlaySwitch" Style="{StaticResource RowSwitch}" Toggled="OnOverlay" />
-                    </Grid>
+                    <Border Style="{StaticResource SectionRow}">
+                        <Grid Style="{StaticResource Row}">
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,60,0" Text="OSD Overlay" />
+                            <ToggleSwitch x:Name="OverlaySwitch" Style="{StaticResource RowSwitch}" Toggled="OnOverlay" />
+                        </Grid>
+                    </Border>
 
                     <!-- Only while the overlay is on: how much it shows, and whether its rows sit one under another
                          or in one strip. The Tags are what is sent to the service. -->
@@ -885,16 +1077,12 @@
 
                     <!-- The Docked HUD: big stats and the time on the handheld's own screen while it sits under a
                          monitor. The user named it on 2026-11-14. -->
-                    <Grid Style="{StaticResource Row}">
-                        <TextBlock Style="{StaticResource Label}" Margin="0,0,60,0" Text="Docked HUD" />
-                        <ToggleSwitch x:Name="ScreenStatsSwitch" Style="{StaticResource RowSwitch}" Toggled="OnScreenStats" />
-                    </Grid>
-
-                    <!-- Its lime background with circles, or plain black. -->
-                    <Grid Style="{StaticResource Row}">
-                        <TextBlock Style="{StaticResource Label}" Margin="0,0,60,0" Text="Docked HUD Lime Background" />
-                        <ToggleSwitch x:Name="ScreenStatsLimeSwitch" Style="{StaticResource RowSwitch}" Toggled="OnScreenStatsLime" />
-                    </Grid>
+                    <Border Style="{StaticResource SectionRow}">
+                        <Grid Style="{StaticResource Row}">
+                            <TextBlock Style="{StaticResource Label}" Margin="0,0,60,0" Text="Docked HUD" />
+                            <ToggleSwitch x:Name="ScreenStatsSwitch" Style="{StaticResource RowSwitch}" Toggled="OnScreenStats" />
+                        </Grid>
+                    </Border>
                     </StackPanel>
                 </StackPanel>
             </Border>

@@ -96,6 +96,7 @@ public class AllyPerformanceTweaksTests
             CpuBoost: true,
             CpuBoostMode: AutoTdpProtocol.BoostEfficient,
             AcBoostBursts: true,
+            DesktopFans: AutoTdpProtocol.CoolFans,
             FreeSync: true);
         var statusJson = AutoTdpProtocol.Write(status);
         var roundTrippedStatus = AutoTdpProtocol.Read<AutoTdpStatus>(statusJson);
@@ -103,7 +104,35 @@ public class AllyPerformanceTweaksTests
         Assert.NotNull(roundTrippedStatus);
         Assert.Equal(AutoTdpProtocol.BoostEfficient, roundTrippedStatus!.CpuBoostMode);
         Assert.True(roundTrippedStatus.AcBoostBursts);
+        Assert.Equal(AutoTdpProtocol.CoolFans, roundTrippedStatus.DesktopFans);
         Assert.True(roundTrippedStatus.FreeSync);
+    }
+
+    [Fact]
+    public void PowerLimits_DesiredEnvelope_drops_boost_immediately_near_temp_limit_and_exposes_burst_fan_watts()
+    {
+        var cool = PowerLimits.DesiredEnvelope(18, acBoostEnabled: true, AutoTdpState.Waiting, onBattery: false, temperature: 72, temperatureLimit: 80);
+        Assert.Equal(new PowerEnvelope(18, 31, 41), cool);
+        Assert.Equal(31, PowerLimits.EffectiveFanWatts(18, cool));
+
+        var nearLimit = PowerLimits.DesiredEnvelope(18, acBoostEnabled: true, AutoTdpState.Waiting, onBattery: false, temperature: 77, temperatureLimit: 80);
+        Assert.Equal(new PowerEnvelope(18, 18, 18), nearLimit);
+        Assert.Equal(18, PowerLimits.EffectiveFanWatts(18, nearLimit));
+    }
+
+    [Theory]
+    [InlineData(true, AutoTdpProtocol.CoolFans, false, false, false, true)]
+    [InlineData(true, AutoTdpProtocol.DynamicFans, false, false, false, true)]
+    [InlineData(true, null, false, false, false, false)]
+    [InlineData(true, "", false, false, false, false)]
+    [InlineData(false, AutoTdpProtocol.CoolFans, false, false, false, false)]
+    [InlineData(true, AutoTdpProtocol.CoolFans, true, false, false, false)]
+    [InlineData(true, AutoTdpProtocol.CoolFans, false, true, false, false)]
+    [InlineData(true, AutoTdpProtocol.CoolFans, false, false, true, false)]
+    public void DesktopFans_ShouldApply_only_when_auto_on_desktop_outside_games_and_fullscreen(
+        bool autoMode, string? desktopFans, bool sessionActive, bool gameRendering, bool fullScreenMode, bool expected)
+    {
+        Assert.Equal(expected, DesktopFans.ShouldApply(autoMode, desktopFans, sessionActive, gameRendering, fullScreenMode));
     }
 
     [Theory]

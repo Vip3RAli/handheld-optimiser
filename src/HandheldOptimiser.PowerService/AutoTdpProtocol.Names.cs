@@ -22,6 +22,9 @@ namespace HandheldOptimiser.PowerService
         /// <summary>From the widget: set processor boost mode ("off", "efficient", "aggressive") or legacy CpuBoost bool.</summary>
         public const string SetBoost = "set-boost";
 
+        /// <summary>From the widget: set the desktop fan curve applied in Auto mode outside games and full screen.</summary>
+        public const string SetDesktopFans = "set-desktop-fans";
+
         /// <summary>From the widget: allow short-term AC boost bursts (sPPT/fPPT) while plugged in.</summary>
         public const string SetAcBoost = "set-ac-boost";
 
@@ -61,6 +64,7 @@ namespace HandheldOptimiser.PowerService
             public const string Search = "search";
             public const string Playlists = "playlists";
             public const string SignIn = "sign-in";
+            public const string Volume = "volume";
             public const string Quit = "quit";
 
             // The kinds of item: a song (a video id) or a playlist (a playlist id).
@@ -73,6 +77,8 @@ namespace HandheldOptimiser.PowerService
                 public const string Kind = "Kind";
                 public const string Id = "Id";
                 public const string Query = "Query";
+                public const string Volume = "Volume";
+                public const string Muted = "Muted";
                 public const string SignedIn = "SignedIn";
                 public const string Playing = "Playing";
                 public const string Title = "Title";
@@ -100,6 +106,9 @@ namespace HandheldOptimiser.PowerService
 
         /// <summary>From the widget: switch RadeonFeature on or off, as RadeonOn says, or set it to RadeonValue.</summary>
         public const string SetRadeon = "set-radeon";
+
+        /// <summary>From the library: purge Windows' standby memory list before launching a game.</summary>
+        public const string PurgeStandbyMemory = "purge-standby-memory";
 
         /// <summary>From the widget or the app: hold the battery at 80% while plugged in, or let it charge to 100%, named by BatteryCare.</summary>
         public const string SetBatteryCare = "set-battery-care";
@@ -228,6 +237,7 @@ namespace HandheldOptimiser.PowerService
             public const string Mode = "Mode";
             public const string ManualPowerLimit = "ManualPowerLimit";
             public const string ManualFans = "ManualFans";
+            public const string DesktopFans = "DesktopFans";
             public const string RadeonFeature = "RadeonFeature";
             public const string RadeonOn = "RadeonOn";
             public const string RadeonValue = "RadeonValue";
@@ -244,6 +254,7 @@ namespace HandheldOptimiser.PowerService
             public const string SharpeningStrength = "SharpeningStrength";
             public const string SharpeningRange = "SharpeningRange";
             public const string FreeSync = "FreeSync";
+            public const string VariBright = "VariBright";
             public const string BatteryCare = "BatteryCare";
             public const string PaddleAction = "PaddleAction";
             public const string ControllerLighting = "ControllerLighting";

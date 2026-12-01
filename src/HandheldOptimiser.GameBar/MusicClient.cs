@@ -27,6 +27,8 @@ namespace HandheldOptimiser.GameBar
         public string Art = "";
         public double Position;
         public double Duration;
+        public int Volume = 100;
+        public bool Muted;
 
         /// <summary>The songs or playlists asked for, or null when none were asked for.</summary>
         public List<MusicItem> Items;
@@ -44,7 +46,7 @@ namespace HandheldOptimiser.GameBar
     {
         private const string PipePath = @"\\.\pipe\" + AutoTdpProtocol.Music.PipeName;
 
-        public static MusicStatus Ask(string command, string kind = null, string id = null, string query = null)
+        public static MusicStatus Ask(string command, string kind = null, string id = null, string query = null, int? volume = null)
         {
             var request = new JsonObject { [Fields.Command] = JsonValue.CreateStringValue(command) };
             if (kind != null)
@@ -60,6 +62,11 @@ namespace HandheldOptimiser.GameBar
             if (query != null)
             {
                 request[Fields.Query] = JsonValue.CreateStringValue(query);
+            }
+
+            if (volume.HasValue)
+            {
+                request[Fields.Volume] = JsonValue.CreateNumberValue(volume.Value);
             }
 
             // Called from async void handlers, where anything thrown would take the widget, and Game Bar's
@@ -112,6 +119,8 @@ namespace HandheldOptimiser.GameBar
                 Art = Text(json, Fields.Art),
                 Position = Number(json, Fields.Position),
                 Duration = Number(json, Fields.Duration),
+                Volume = json.ContainsKey(Fields.Volume) ? Math.Max(0, Math.Min(100, (int)Math.Round(Number(json, Fields.Volume)))) : 100,
+                Muted = Flag(json, Fields.Muted),
                 Error = Text(json, Fields.Error, null)
             };
 

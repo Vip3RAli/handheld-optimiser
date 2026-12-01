@@ -78,9 +78,15 @@ namespace HandheldOptimiser.GameBar
         private readonly DispatcherTimer _frameRatePause = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
         private bool _frameRateSliding;
 
-        // The fan curve and the stick lights' brightness, each a slider of named stops.
-        private readonly StepSlider _fans;
-        private readonly StepSlider _lighting;
+        // The fan curves and stick LED brightness modes, matching the service protocol.
+        private static readonly string[] FanModes =
+        {
+            AutoTdpProtocol.DynamicFans, AutoTdpProtocol.QuietFans, "", AutoTdpProtocol.CoolFans, AutoTdpProtocol.FullFans
+        };
+        private static readonly string[] LightingModes =
+        {
+            AutoTdpProtocol.LightingOff, AutoTdpProtocol.LightingLow, AutoTdpProtocol.LightingMedium, AutoTdpProtocol.LightingHigh, AutoTdpProtocol.LightingBattery
+        };
 
         // The Radeon settings' numbers, each a slider over the range the driver gives.
         private readonly NumberSlider _rsrSharpness;
@@ -93,6 +99,7 @@ namespace HandheldOptimiser.GameBar
         private const string ModeSetting = "Mode";
         private const string ManualPowerSetting = "ManualPowerLimit";
         private const string ManualFansSetting = "ManualFans";
+        private const string DesktopFansSetting = "DesktopFans";
 
         // The overlay's size while it was last on, which is the size its switch turns it on at.
         private const string OverlaySizeSetting = "OverlaySize";
@@ -100,6 +107,7 @@ namespace HandheldOptimiser.GameBar
         private string _mode;
         private int _manualPower;
         private string _manualFans;
+        private string _desktopFans;
         private string _overlaySize;
 
         // Whether the player just picked a GPU memory size, which asks to restart.
@@ -116,22 +124,13 @@ namespace HandheldOptimiser.GameBar
             _mode = _saved.Values[ModeSetting] as string ?? AutoTdpProtocol.AutoModeName;
             _manualPower = _saved.Values[ManualPowerSetting] as int? ?? 0;
             _manualFans = _saved.Values[ManualFansSetting] as string;
+            _desktopFans = _saved.Values[DesktopFansSetting] as string;
             _overlaySize = _saved.Values[OverlaySizeSetting] as string ?? AutoTdpProtocol.OverlaySmall;
             _timer.Tick += (sender, e) => Refresh();
             _sliderPause.Tick += (sender, e) => SendSlider();
             _frameRatePause.Tick += (sender, e) => SendFrameRate();
 
-            // The fan curves from TDP Engine's own Auto, through the quietest, to the loudest.
-            _fans = new StepSlider(FanSlider, FanValue,
-                new[] { AutoTdpProtocol.DynamicFans, AutoTdpProtocol.QuietFans, "", AutoTdpProtocol.CoolFans, AutoTdpProtocol.FullFans },
-                new[] { "Auto", "Quiet", "Default", "Cool", "Max" },
-                fans => Change(CurrentFps, CurrentPower, fans));
-            _lighting = new StepSlider(LightingSlider, LightingValue,
-                new[] { AutoTdpProtocol.LightingOff, AutoTdpProtocol.LightingLow, AutoTdpProtocol.LightingMedium, AutoTdpProtocol.LightingHigh, AutoTdpProtocol.LightingBattery },
-                new[] { "Off", "Low", "Medium", "High", "Battery" },
-                lighting => Send(() => EngineClient.SetLighting(lighting)));
-
-            // A dot for each stick colour. A screen reader has only the name to go by.
+            // Build the circular Stick Colour swatch wheel on the 140x140 Canvas.
             foreach (var colour in StickColours)
             {
                 var swatch = new ToggleButton
@@ -142,6 +141,7 @@ namespace HandheldOptimiser.GameBar
                 };
                 AutomationProperties.SetName(swatch, colour.Name);
                 swatch.Click += OnColour;
+                PlaceSwatchOnWheel(swatch, colour.Colour);
                 ColourSwatches.Children.Add(swatch);
             }
 
@@ -196,12 +196,11 @@ namespace HandheldOptimiser.GameBar
                     SendFrameRate();
                 }
 
-                _fans.Flush();
-                _lighting.Flush();
                 _rsrSharpness.Flush();
                 _chillMin.Flush();
                 _chillMax.Flush();
                 _sharpening.Flush();
+                FlushMusicVolume();
             };
         }
 
@@ -291,7 +290,7 @@ namespace HandheldOptimiser.GameBar
         }
 
         /// <summary>True while the player moves any slider and the choice is not sent yet.</summary>
-        private bool Moving => _sliding || _frameRateSliding || _fans.Moving || _lighting.Moving
+        private bool Moving => _sliding || _frameRateSliding
             || _rsrSharpness.Moving || _chillMin.Moving || _chillMax.Moving || _sharpening.Moving;
 
         private void OnFrameRateSlider(object sender, RangeBaseValueChangedEventArgs e)
@@ -304,6 +303,7 @@ namespace HandheldOptimiser.GameBar
             // Held back until it stops, so a sweep from None to 60 is one change rather than four.
             _frameRateSliding = true;
             FrameRateValue.Text = FrameRateName(SliderFrameRate, running: true);
+            UpdateSummary(_status);
             _frameRatePause.Stop();
             _frameRatePause.Start();
         }
@@ -368,8 +368,13 @@ namespace HandheldOptimiser.GameBar
 
             // Held back until it stops, so a sweep from 7 to 30 W is one change rather than twenty.
             _sliding = true;
+            var watts = (int)e.NewValue;
+            PresetSilent.IsChecked = watts == 10;
+            PresetBalanced.IsChecked = watts == 15;
+            PresetTurbo.IsChecked = watts == 25;
             AutoPower.IsChecked = false;
-            PowerValue.Text = (int)e.NewValue + " W";
+            PowerValue.Text = watts + " W";
+            UpdateSummary(_status);
             _sliderPause.Stop();
             _sliderPause.Start();
         }
@@ -524,16 +529,60 @@ namespace HandheldOptimiser.GameBar
             Send(() => EngineClient.SetScreenStats(on));
         }
 
-        private void OnScreenStatsLime(object sender, RoutedEventArgs e)
+        private void OnFanCurve(object sender, RoutedEventArgs e)
         {
-            // Set from TDP Engine's answer, not by the player: nothing to send.
-            if (_placingScreenStats)
+            var fans = (string)((FrameworkElement)sender).Tag;
+            Check(FanButtons, fans);
+            if (Auto)
             {
+                _desktopFans = string.IsNullOrEmpty(fans) ? null : fans;
+                _saved.Values[DesktopFansSetting] = _desktopFans;
+                UpdateSummary(_status);
+                Send(() => EngineClient.SetDesktopFans(fans));
+            }
+            else
+            {
+                Change(CurrentFps, CurrentPower, fans);
+            }
+        }
+
+        private void OnLighting(object sender, RoutedEventArgs e)
+        {
+            var lighting = (string)((FrameworkElement)sender).Tag;
+            Check(LightingButtons, lighting);
+            LightingValue.Text = "";
+            Send(() => EngineClient.SetLighting(lighting));
+        }
+
+        private static void PlaceSwatchOnWheel(ToggleButton swatch, string colour)
+        {
+            const double center = 70;
+            const double halfSwatch = 16;
+            const double radius = 48;
+
+            if (colour == AutoTdpProtocol.ColourWhite)
+            {
+                Canvas.SetLeft(swatch, center - halfSwatch);
+                Canvas.SetTop(swatch, center - halfSwatch);
                 return;
             }
 
-            var lime = ScreenStatsLimeSwitch.IsOn;
-            Send(() => EngineClient.SetScreenStatsLime(lime));
+            double degrees;
+            switch (colour)
+            {
+                case AutoTdpProtocol.ColourRed: degrees = -90; break;
+                case AutoTdpProtocol.ColourOrange: degrees = -45; break;
+                case AutoTdpProtocol.ColourYellow: degrees = 0; break;
+                case AutoTdpProtocol.ColourGreen: degrees = 45; break;
+                case AutoTdpProtocol.ColourCyan: degrees = 90; break;
+                case AutoTdpProtocol.ColourBlue: degrees = 135; break;
+                case AutoTdpProtocol.ColourPurple: degrees = 180; break;
+                default: degrees = 225; break;
+            }
+
+            var rad = degrees * Math.PI / 180.0;
+            Canvas.SetLeft(swatch, center + radius * Math.Cos(rad) - halfSwatch);
+            Canvas.SetTop(swatch, center + radius * Math.Sin(rad) - halfSwatch);
         }
 
         /// <summary>A stick colour's dot. The ring moves to it at once, and TDP Engine's answer confirms it.</summary>
@@ -756,25 +805,29 @@ namespace HandheldOptimiser.GameBar
                 _mode = status.Mode;
                 _manualPower = status.ManualPowerLimit;
                 _manualFans = status.ManualFans;
+                _desktopFans = status.DesktopFans;
                 _saved.Values[ModeSetting] = _mode;
                 _saved.Values[ManualPowerSetting] = _manualPower;
                 _saved.Values[ManualFansSetting] = _manualFans;
+                _saved.Values[DesktopFansSetting] = _desktopFans;
             }
 
-            // Auto hides what TDP Engine picks itself: the power limit and the fans. CPU boost stays the player's.
+            // Auto hides what TDP Engine picks itself (the power limit) and keeps the fan curve visible for desktop control.
             var manual = Auto ? Visibility.Collapsed : Visibility.Visible;
             _placingMode = true;
             ModeSwitch.IsOn = Auto;
             _placingMode = false;
             ModeNote.Text = Auto ? "Scales power and fans automatically" : "You set power and fans";
             PowerLabel.Visibility = manual;
+            PowerPresetsRow.Visibility = manual;
             PowerRow.Visibility = manual;
-            FanRow.Visibility = manual;
+            FanRow.Visibility = Visibility.Visible;
+            FanNote.Visibility = Shown(Auto);
             FrameRateLowest.Text = Auto ? "None" : "Off";
 
             ShowFrameRate(status);
             ShowPower(CurrentPower);
-            _fans.Show(CurrentFans ?? "");
+            Check(FanButtons, (Auto ? _desktopFans : CurrentFans) ?? "");
 
             // The controller is TDP Engine's only while it replaces Armoury Crate. A switch has no "not known",
             // so while the mode is not known it shows off and a line under its name says so.
@@ -788,12 +841,8 @@ namespace HandheldOptimiser.GameBar
             var paddle = status.PaddleAction ?? AutoTdpProtocol.PaddleNone;
             PaddleActions.SelectedItem = PaddleActions.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == paddle);
             _placingPaddle = false;
-            _lighting.Show(status.ControllerLighting ?? AutoTdpProtocol.LightingMedium);
-            if (status.ControllerLighting == null && !_lighting.Moving)
-            {
-                // Not picked yet: the lights are as Armoury Crate or the player left them.
-                LightingValue.Text = "Not set";
-            }
+            Check(LightingButtons, status.ControllerLighting ?? "");
+            LightingValue.Text = status.ControllerLighting == null ? "Not set" : "";
 
             ShowColour(status.LightingColour ?? AutoTdpProtocol.ColourGreen);
 
@@ -814,12 +863,13 @@ namespace HandheldOptimiser.GameBar
             Check(OverlayLayouts, status.OverlayLayout ?? "");
             _placingScreenStats = true;
             ScreenStatsSwitch.IsOn = status.ScreenStats;
-            ScreenStatsLimeSwitch.IsOn = status.ScreenStatsLime;
             _placingScreenStats = false;
             ShowGpuMemory(status);
+            UpdateSummary(status);
 
             // The readouts only mean something while the engine runs, so the state line stands alone otherwise.
             var readouts = status.Running && status.Error == null;
+            ReadoutsDivider.Visibility = readouts ? Visibility.Visible : Visibility.Collapsed;
             Readouts.Visibility = readouts ? Visibility.Visible : Visibility.Collapsed;
 
             // A hairline between the readouts and the line under them, and none when it stands alone.
@@ -915,7 +965,52 @@ namespace HandheldOptimiser.GameBar
             FrameRateValue.Text = FrameRateName(fps, status.Running);
         }
 
-        /// <summary>Auto lit, or the slider at the limit in force. The slider stays where it was under Auto.</summary>
+        /// <summary>Updates the 2x2 TDP Engine Stats card at the top of the widget.</summary>
+        private void UpdateSummary(EngineStatus status)
+        {
+            if (Auto)
+            {
+                SummaryTdp.Text = status.Running && status.Watts.HasValue ? "Auto (" + status.Watts.Value + " W)" : "Auto TDP";
+            }
+            else
+            {
+                var watts = _sliding ? (int)Math.Round(PowerSlider.Value) : CurrentPower;
+                switch (watts)
+                {
+                    case 10: SummaryTdp.Text = "10 W (Silent)"; break;
+                    case 15: SummaryTdp.Text = "15 W (Balanced)"; break;
+                    case 25: SummaryTdp.Text = "25 W (Turbo)"; break;
+                    case 0: SummaryTdp.Text = "Auto Range"; break;
+                    default: SummaryTdp.Text = watts + " W (Custom)"; break;
+                }
+            }
+
+            var fps = _frameRateSliding ? SliderFrameRate : CurrentFps;
+            SummaryFps.Text = fps > 0 ? fps + " FPS" : "Unlocked";
+
+            SummaryFan.Text = Auto
+                ? FanName(_desktopFans ?? "") + " (Desktop)"
+                : FanName(CurrentFans ?? "");
+
+            var boost = status.CpuBoostMode ?? (status.CpuBoost == true ? AutoTdpProtocol.BoostAggressive : AutoTdpProtocol.BoostOff);
+            if (boost == AutoTdpProtocol.BoostEfficient)
+            {
+                SummaryCpu.Text = "Efficient";
+                SummaryCpu.Foreground = (Brush)Resources["AccentBright"];
+            }
+            else if (boost == AutoTdpProtocol.BoostAggressive)
+            {
+                SummaryCpu.Text = "Aggressive";
+                SummaryCpu.Foreground = (Brush)Resources["AccentBright"];
+            }
+            else
+            {
+                SummaryCpu.Text = "Off";
+                SummaryCpu.Foreground = (Brush)Resources["Muted"];
+            }
+        }
+
+        /// <summary>Auto lit, or the matching preset and slider at the limit in force. The slider stays where it was under Auto.</summary>
         private void ShowPower(int powerLimit)
         {
             if (_sliding)
@@ -923,6 +1018,9 @@ namespace HandheldOptimiser.GameBar
                 return;
             }
 
+            PresetSilent.IsChecked = powerLimit == 10;
+            PresetBalanced.IsChecked = powerLimit == 15;
+            PresetTurbo.IsChecked = powerLimit == 25;
             AutoPower.IsChecked = powerLimit == 0;
             PowerValue.Text = powerLimit == 0 ? "Auto" : powerLimit + " W";
             if (powerLimit > 0 && (int)PowerSlider.Value != powerLimit)
@@ -971,6 +1069,7 @@ namespace HandheldOptimiser.GameBar
             ShowSwitch(ChillRow, ChillSwitch, status.Chill);
             ShowSwitch(SharpeningRow, SharpeningSwitch, status.Sharpening);
             ShowSwitch(FreeSyncRow, FreeSyncSwitch, status.FreeSync);
+            ShowSwitch(VariBrightRow, VariBrightSwitch, status.VariBright);
             _placingRadeon = false;
 
             RsrSharpnessPanel.Visibility = Shown(status.Rsr == true && status.RsrSharpness != null);
@@ -982,7 +1081,7 @@ namespace HandheldOptimiser.GameBar
             _sharpening.Show(status.SharpeningStrength, status.SharpeningRange);
 
             RadeonCard.Visibility = Shown(status.Rsr != null || status.Afmf != null || status.AntiLag != null
-                || status.Chill != null || status.Sharpening != null || status.FreeSync != null);
+                || status.Chill != null || status.Sharpening != null || status.FreeSync != null || status.VariBright != null);
         }
 
         /// <summary>

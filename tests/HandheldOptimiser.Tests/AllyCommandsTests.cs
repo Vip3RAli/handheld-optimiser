@@ -64,4 +64,33 @@ public class AllyCommandsTests
     [InlineData(null, null, null)]
     public void A_hold_wins_over_the_saved_mode_until_it_is_released(int? saved, int? hold, int? expected) =>
         Assert.Equal(expected, (int?)AllyCommands.ModeToSend((ControllerMode?)saved, (ControllerMode?)hold));
+
+    [Fact]
+    public void SleepElapsed_detects_modern_standby_when_monotonic_clock_freezes_but_wall_clock_advances()
+    {
+        var t0 = new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc);
+        Assert.False(AllyCommands.SleepElapsed(t0, t0.AddSeconds(1), t0, t0.AddSeconds(1)));
+        Assert.True(AllyCommands.SleepElapsed(t0, t0.AddMinutes(5), t0, t0.AddSeconds(1)));
+        Assert.True(AllyCommands.SleepElapsed(t0, t0.AddSeconds(1), t0, t0.AddMinutes(5)));
+    }
+
+    [Fact]
+    public void LightingReapplySchedule_reapplies_at_connect_and_wake_checkpoints_then_stays_quiet()
+    {
+        var schedule = new AllyCommands.LightingReapplySchedule();
+        var t0 = new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc);
+
+        schedule.ScheduleConnect(t0);
+        Assert.False(schedule.TakeDue(t0.AddSeconds(2)));
+        Assert.True(schedule.TakeDue(t0.AddSeconds(3)));
+        Assert.False(schedule.TakeDue(t0.AddSeconds(5)));
+        Assert.True(schedule.TakeDue(t0.AddSeconds(8)));
+        Assert.False(schedule.TakeDue(t0.AddSeconds(30)));
+
+        schedule.ScheduleWake(t0.AddSeconds(40));
+        Assert.True(schedule.TakeDue(t0.AddSeconds(41)));
+        Assert.True(schedule.TakeDue(t0.AddSeconds(44)));
+        Assert.True(schedule.TakeDue(t0.AddSeconds(49)));
+        Assert.False(schedule.TakeDue(t0.AddSeconds(60)));
+    }
 }
