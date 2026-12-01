@@ -145,7 +145,7 @@ public static class PowerActions
         Id = "action.shader_cache",
         Name = "Clear shader caches",
         Description =
-            "Deletes the DirectX and AMD shader caches. Can fix stutter or graphical corruption after a " +
+            "Deletes the DirectX, AMD and Intel shader caches. Can fix stutter or graphical corruption after a " +
             "driver update.",
         Glyph = "",
         DurationHint = "Under a minute",
@@ -155,6 +155,7 @@ public static class PowerActions
         Execute = (ctx, progress, ct) =>
         {
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var localLow = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow");
 
             string[] caches =
             [
@@ -165,7 +166,12 @@ public static class PowerActions
                 Path.Combine(local, "AMD", "VkCache"),
                 Path.Combine(local, "AMD", "OglCache"),
                 Path.Combine(local, "AMD", "GLCache"),
-                Path.Combine(local, "AMD", "cl.cache")
+                Path.Combine(local, "AMD", "cl.cache"),
+                Path.Combine(local, "Intel", "ShaderCache"),
+                Path.Combine(local, "Intel", "DxCache"),
+                Path.Combine(local, "Intel", "DxcCache"),
+                Path.Combine(local, "Intel", "VkCache"),
+                Path.Combine(localLow, "Intel", "ShaderCache")
             ];
 
             return Task.Run(() => CleanAll("action.shader_cache", "Clear shader caches", caches, [], ctx, progress, ct), ct);

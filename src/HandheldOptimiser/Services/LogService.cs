@@ -46,6 +46,8 @@ public sealed class LogService
 
     public ObservableCollection<LogEntry> Entries { get; } = [];
 
+    public event Action<LogEntry>? EntryAdded;
+
     public string LogFilePath => _logFilePath;
 
     public LogService()
@@ -77,7 +79,7 @@ public sealed class LogService
 
         void AddToUi()
         {
-            Entries.Add(entry);
+            Entries.Insert(0, entry);
 
             // The log view is a live console on a 7" screen; unbounded growth is the only way this
             // becomes a memory problem during a long debloat run.
@@ -86,9 +88,11 @@ public sealed class LogService
             {
                 for (var i = 0; i < 500; i++)
                 {
-                    Entries.RemoveAt(0);
+                    Entries.RemoveAt(Entries.Count - 1);
                 }
             }
+
+            EntryAdded?.Invoke(entry);
         }
 
         var dispatcher = Application.Current?.Dispatcher;

@@ -11,6 +11,7 @@ namespace HandheldOptimiser;
 public partial class App : Application
 {
     private LogService? _log;
+    private SingleInstanceGuard? _singleInstance;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -35,6 +36,14 @@ public partial class App : Application
                 MessageBoxImage.Warning);
 
             Shutdown(1);
+            return;
+        }
+
+        var installUpdate = e.Args.Contains("--update", StringComparer.OrdinalIgnoreCase);
+        _singleInstance = SingleInstanceGuard.TryAcquire(installUpdate);
+        if (_singleInstance is null)
+        {
+            Shutdown(0);
             return;
         }
 
@@ -82,8 +91,13 @@ public partial class App : Application
         MainWindow = window;
         window.Show();
 
-        // The game library cannot install updates itself, so its Update now starts this app with --update.
-        var installUpdate = e.Args.Contains("--update", StringComparer.OrdinalIgnoreCase);
+        _singleInstance.Listen(
+            onShow: () => Dispatcher.BeginInvoke(window.BringToFront),
+            onUpdate: () => Dispatcher.BeginInvoke(() =>
+            {
+                window.BringToFront();
+                _ = RunStartupAsync(log, () => viewModel.CheckForUpdatesOnStartupAsync(true));
+            }));
 
         // Everything is read once now, so no page has to scan when it is opened. When the app was only
         // opened to install an update, that waits until the update is settled: see StartupOrder.
@@ -93,6 +107,13 @@ public partial class App : Application
                 installUpdate,
                 () => viewModel.CheckForUpdatesOnStartupAsync(installUpdate),
                 viewModel.ScanAtLaunchAsync));
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _singleInstance?.Dispose();
+        _singleInstance = null;
+        base.OnExit(e);
     }
 
     /// <summary>

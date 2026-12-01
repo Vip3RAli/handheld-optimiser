@@ -88,6 +88,48 @@ public sealed class Tweak
     public Func<TweakContext, TweakJournalEntry, CancellationToken, Task<TweakResult>>? ScriptRevert { get; init; }
 
     /// <summary>
+    /// Populates a fallback undo journal entry with known-good Windows defaults for the script half
+    /// (and any <see cref="ScriptRegistryValues"/>) when no recorded undo data exists.
+    /// </summary>
+    public Func<TweakContext, TweakJournalEntry, CancellationToken, Task>? PopulateDefaultRollback { get; init; }
+
+    /// <summary>
+    /// True when every part of this tweak has a known-good Windows default to roll back to if no undo
+    /// journal entry was recorded.
+    /// </summary>
+    public bool HasDefaultRollback =>
+        (RegistryValues.Count > 0 || PopulateDefaultRollback is not null) &&
+        RegistryValues.All(v => v.DefaultValue is not null) &&
+        (ScriptRevert is null || PopulateDefaultRollback is not null) &&
+        (ScriptRegistryValues.Count == 0 || PopulateDefaultRollback is not null);
+
+    /// <summary>
+    /// Builds a synthetic undo record holding the tweak's known-good Windows defaults, or null if the
+    /// tweak does not declare complete fallback defaults.
+    /// </summary>
+    public async Task<TweakJournalEntry?> BuildDefaultRollbackJournalAsync(TweakContext ctx, CancellationToken ct)
+    {
+        if (!HasDefaultRollback)
+        {
+            return null;
+        }
+
+        var entry = NewJournalEntry();
+
+        foreach (var spec in RegistryValues)
+        {
+            entry.RegistrySnapshots.Add(spec.DefaultValue!.ToSnapshot(spec));
+        }
+
+        if (PopulateDefaultRollback is not null)
+        {
+            await PopulateDefaultRollback(ctx, entry, ct);
+        }
+
+        return entry;
+    }
+
+    /// <summary>
     /// How long one tweak's check may take. Checks share a few slots, so one that never answers would
     /// hold a slot and keep every check behind it waiting too.
     /// </summary>

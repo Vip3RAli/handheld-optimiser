@@ -40,7 +40,7 @@ internal sealed class FakeRegistry : IRegistryStore
             ValueName = spec.ValueName,
             KeyExisted = existing is not null,
             ValueExisted = existing is not null,
-            OriginalValue = existing?.ToString(),
+            OriginalValue = existing is null ? null : RegistryHelper.SerialiseValue(existing, spec.Kind),
             OriginalKind = existing is null ? Microsoft.Win32.RegistryValueKind.Unknown : spec.Kind
         };
 
@@ -65,9 +65,7 @@ internal sealed class FakeRegistry : IRegistryStore
         }
         else
         {
-            _values[key] = snapshot.OriginalKind == Microsoft.Win32.RegistryValueKind.DWord
-                ? int.Parse(snapshot.OriginalValue!)
-                : snapshot.OriginalValue!;
+            _values[key] = RegistryHelper.DeserialiseValue(snapshot.OriginalValue!, snapshot.OriginalKind);
         }
 
         return true;

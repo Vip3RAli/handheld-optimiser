@@ -60,17 +60,27 @@ public partial class MainWindow : FluentWindow
         }
     }
 
+    public void BringToFront()
+    {
+        if (!IsVisible)
+        {
+            Show();
+        }
+
+        // Restore rather than set a state, so a window that was maximised comes back maximised.
+        if (WindowState == WindowState.Minimized)
+        {
+            SystemCommands.RestoreWindow(this);
+        }
+
+        Activate();
+    }
+
     private IntPtr OnWindowMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if ((uint)message == ShowMessage)
         {
-            // Restore rather than set a state, so a window that was maximised comes back maximised.
-            if (WindowState == WindowState.Minimized)
-            {
-                SystemCommands.RestoreWindow(this);
-            }
-
-            Activate();
+            BringToFront();
             handled = true;
         }
 
@@ -175,6 +185,6 @@ public partial class MainWindow : FluentWindow
             return;
         }
 
-        LogList.ScrollIntoView(LogList.Items[^1]);
+        LogList.ScrollIntoView(LogList.Items[0]);
     }
 }

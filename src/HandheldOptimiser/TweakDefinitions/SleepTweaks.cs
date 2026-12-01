@@ -65,6 +65,8 @@ public static class SleepTweaks
         setting: HibernateAfterSetting,
         ac: null,
         dc: HibernateAfterSeconds,
+        defaultAc: null,
+        defaultDc: 0,
         needsHibernate: true);
 
     /// <summary>
@@ -84,6 +86,8 @@ public static class SleepTweaks
         setting: PowerButtonSetting,
         ac: null,
         dc: PowerButtonHibernate,
+        defaultAc: null,
+        defaultDc: 1,
         needsHibernate: true);
 
     public static Tweak DisconnectInStandby => PowerSetting(
@@ -97,6 +101,8 @@ public static class SleepTweaks
         setting: ConnectivityInStandbySetting,
         ac: 0,
         dc: 0,
+        defaultAc: 2,
+        defaultDc: 2,
         needsHibernate: false);
 
     /// <summary>
@@ -111,6 +117,8 @@ public static class SleepTweaks
         string setting,
         int? ac,
         int? dc,
+        int? defaultAc,
+        int? defaultDc,
         bool needsHibernate)
     {
         if (!needsHibernate)
@@ -126,7 +134,9 @@ public static class SleepTweaks
                 subgroup: subgroup,
                 setting: setting,
                 ac: ac,
-                dc: dc);
+                dc: dc,
+                defaultAc: defaultAc,
+                defaultDc: defaultDc);
         }
 
         return new()
@@ -209,6 +219,17 @@ public static class SleepTweaks
                 return ok
                     ? TweakResult.Ok(id, $"\"{name}\" undone.")
                     : TweakResult.Fail(id, "One or more power plans could not be restored. The console has the detail.");
+            },
+
+            PopulateDefaultRollback = async (ctx, journal, ct) =>
+            {
+                var plans = await PowerPlanHelper.ReadPlansAsync(ctx, subgroup, setting, ct);
+                if (plans.Count == 0)
+                {
+                    throw new InvalidOperationException("Could not read the power plans.");
+                }
+
+                PowerPlanHelper.PopulateDefaultPlans(plans, journal, defaultAc, defaultDc);
             }
         };
     }
@@ -246,7 +267,7 @@ public static class SleepTweaks
         RegistryValues =
         [
             new(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Power",
-                "HiberbootEnabled", 0, RegistryValueKind.DWord)
+                "HiberbootEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1))
         ]
     };
 
@@ -270,7 +291,7 @@ public static class SleepTweaks
         RegistryValues =
         [
             new(RegistryRoot.LocalMachine, PowerService.BatteryCare.SettingsKey,
-                PowerService.BatteryCare.LimitValue, PowerService.BatteryCare.CareLimit, RegistryValueKind.DWord)
+                PowerService.BatteryCare.LimitValue, PowerService.BatteryCare.CareLimit, RegistryValueKind.DWord, RegistryDefault.Absent)
         ],
         ScriptApply = async (ctx, _, ct) =>
         {
@@ -289,7 +310,8 @@ public static class SleepTweaks
             }
 
             return TweakResult.Ok("sleep.batterycare", "Battery charge limit restored to 100%.");
-        }
+        },
+        PopulateDefaultRollback = (_, _, _) => Task.CompletedTask
     };
 
     private static async Task NotifyBatteryCareAsync(TweakContext ctx, bool on, CancellationToken ct)
@@ -390,6 +412,11 @@ public static class SleepTweaks
         & powercfg.exe /devicequery wake_armed | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $programmable -contains $_ } | ForEach-Object { Write-Output ("DEV=" + $_) }
         """;
 
+    private const string ListProgrammableScript =
+        """
+        & powercfg.exe /devicequery wake_programmable | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'NONE' } | ForEach-Object { Write-Output ("DEV=" + $_) }
+        """;
+
     public static Tweak NoWakeDevices => new()
     {
         Id = "sleep.wakedevices",
@@ -459,6 +486,16 @@ public static class SleepTweaks
                 ct);
 
             return TweakResult.Ok("sleep.wakedevices", "Devices can wake the handheld again.");
+        },
+
+        PopulateDefaultRollback = async (ctx, journal, ct) =>
+        {
+            var listed = await ctx.Runner.RunScriptAsync(ListProgrammableScript, "List devices that can wake the handheld", ct, echoScript: false);
+            var devices = UsableDeviceNames(ctx, ArmedDevices(listed));
+            if (devices.Count > 0)
+            {
+                journal.CapturedState[WakeDevices] = string.Join(DeviceSeparator, devices);
+            }
         }
     };
 
@@ -556,6 +593,16 @@ public static class SleepTweaks
             return outcome.Succeeded
                 ? TweakResult.Ok("sleep.sdreader", "The SD card reader is back on.")
                 : TweakResult.Fail("sleep.sdreader", "The SD card reader could not be turned back on. The console has the detail.");
+        },
+
+        PopulateDefaultRollback = async (ctx, journal, ct) =>
+        {
+            var readers = CardReaderStates(await ctx.Runner.RunScriptAsync(ListCardReadersScript, "Find the SD card reader", ct, echoScript: false));
+            var disabled = readers.Where(r => r.Disabled).Select(r => r.InstanceId).ToList();
+            if (disabled.Count > 0)
+            {
+                journal.CapturedState[CardReaders] = string.Join(DeviceSeparator, disabled);
+            }
         }
     };
 

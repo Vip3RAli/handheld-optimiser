@@ -258,48 +258,64 @@
 
         <!-- Status bar -->
         <Border Grid.Row="4" Padding="16,10" Margin="0,8,0,0">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+            <StackPanel>
+                <ProgressBar Minimum="0"
+                             Maximum="100"
+                             Value="{Binding OperationProgressValue, Mode=OneWay}"
+                             Height="6"
+                             Margin="0,0,0,8"
+                             Foreground="{StaticResource BrandAccent}"
+                             Background="#22FFFFFF"
+                             Visibility="{Binding HasOperationProgress, Converter={StaticResource BoolToVis}}" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                <ui:ProgressRing Grid.Column="0"
-                                 IsIndeterminate="True"
-                                 Width="18" Height="18"
-                                 Margin="0,0,10,0"
-                                 Visibility="{Binding IsWorking, Converter={StaticResource BoolToVis}}" />
+                    <ui:ProgressRing Grid.Column="0"
+                                     IsIndeterminate="True"
+                                     Width="18" Height="18"
+                                     Margin="0,0,10,0"
+                                     Visibility="{Binding IsWorking, Converter={StaticResource BoolToVis}}" />
 
-                <!-- The running operation, or what is being checked in the background while none is. -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <TextBlock Text="{Binding FooterText}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding ProgressDetail}" Opacity="0.65" Margin="10,0,0,0"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                               Visibility="{Binding ProgressDetail, Converter={StaticResource StringToVis}}" />
-                </StackPanel>
+                    <!-- The running operation, or what is being checked in the background while none is. -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <TextBlock Text="{Binding FooterText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding OperationProgressText}"
+                                   Foreground="{StaticResource BrandAccent}"
+                                   FontWeight="SemiBold"
+                                   Margin="10,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Visibility="{Binding HasOperationProgress, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding ProgressDetail}" Opacity="0.65" Margin="10,0,0,0"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                   Visibility="{Binding ProgressDetail, Converter={StaticResource StringToVis}}" />
+                    </StackPanel>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal">
-                    <ui:Button Content="Cancel"
-                               FontSize="11"
-                               Padding="8,3"
-                               Margin="0,0,12,0"
-                               VerticalAlignment="Center"
-                               Command="{Binding CancelOperationCommand}"
-                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
-                    <TextBlock Opacity="0.5" FontSize="11" VerticalAlignment="Center"
-                               Text="{Binding VersionText}" />
-                    <ui:Button Content="Check for updates"
-                               FontSize="11"
-                               Padding="8,3"
-                               Margin="8,0,16,0"
-                               VerticalAlignment="Center"
-                               Command="{Binding CheckForUpdatesCommand}"
-                               IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}" />
-                    <TextBlock Opacity="0.5" FontSize="11" VerticalAlignment="Center"
-                               Text="Running as administrator" />
-                </StackPanel>
-            </Grid>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                        <ui:Button Content="Cancel"
+                                   FontSize="11"
+                                   Padding="8,3"
+                                   Margin="0,0,12,0"
+                                   VerticalAlignment="Center"
+                                   Command="{Binding CancelOperationCommand}"
+                                   Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Opacity="0.5" FontSize="11" VerticalAlignment="Center"
+                                   Text="{Binding VersionText}" />
+                        <ui:Button Content="Check for updates"
+                                   FontSize="11"
+                                   Padding="8,3"
+                                   Margin="8,0,16,0"
+                                   VerticalAlignment="Center"
+                                   Command="{Binding CheckForUpdatesCommand}"
+                                   IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}" />
+                        <TextBlock Opacity="0.5" FontSize="11" VerticalAlignment="Center"
+                                   Text="Running as administrator" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
         </Border>
     </Grid>
 </ui:FluentWindow>

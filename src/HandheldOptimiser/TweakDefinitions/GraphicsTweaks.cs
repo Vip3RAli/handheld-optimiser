@@ -12,15 +12,14 @@ public static class GraphicsTweaks
     [
         GameMode,
         WindowedGames,
+        VariableRefreshRate,
         HardwareScheduling
     ];
 
     private const string GpuPreferencesKey = @"Software\Microsoft\DirectX\UserGpuPreferences";
     private const string GlobalSettingsValue = "DirectXUserGlobalSettings";
     private const string WindowedSetting = "SwapEffectUpgradeEnable";
-
-    private const string PreviousWindowedSetting = "windowed.previous";
-    private const string GlobalSettingsExisted = "windowed.valueexisted";
+    private const string VrrSetting = "VRROptimizeEnable";
 
     /// <summary>Optimizations for windowed games arrived in Windows 11 build 22557; older builds ignore the setting.</summary>
     private const int FirstWindowedGamesBuild = 22557;
@@ -51,89 +50,141 @@ public static class GraphicsTweaks
         return entries.Count == 0 ? string.Empty : string.Join(';', entries) + ";";
     }
 
-    /// <summary>
-    /// The Settings switch "Optimizations for windowed games". Windows keeps it as one "Name=Value;" entry
-    /// in a string shared with the Auto HDR, variable refresh rate and preferred GPU choices, so apply and
-    /// revert change that one entry and leave the rest of the string as they find it. A plain registry
-    /// snapshot would put the whole string back and undo whatever else the user had changed since.
-    /// </summary>
-    public static Tweak WindowedGames => new()
-    {
-        Id = "graphics.windowedgames",
-        Name = "Optimise windowed and borderless games",
-        Description =
+    public static Tweak WindowedGames => CreateDirectXGlobalSwitchTweak(
+        id: "graphics.windowedgames",
+        name: "Optimise windowed and borderless games",
+        description:
             "Gives DirectX 10 and 11 games in a window or borderless the same low latency as exclusive " +
             "full screen, plus Auto HDR and variable refresh rate. Applies the next time a game starts.",
-        Category = TweakCategory.Games,
-        Risk = RiskLevel.Safe,
-        ScriptRegistryValues = [GlobalSettings($"{WindowedSetting}=1;")],
+        settingName: WindowedSetting,
+        journalPrefix: "windowed",
+        failUnsupportedMessage: "Optimisations for windowed games need Windows 11 22H2 or later.",
+        failWriteMessage: "Could not switch on optimisations for windowed games. The console has the detail.",
+        okMessage: "Optimisations for windowed games are on.",
+        failRevertMessage: "Could not put the windowed games setting back. The console has the detail.",
+        okRevertMessage: "Optimisations for windowed games are back as they were.");
 
-        ScriptDetectIsQuick = true,
-        ScriptDetect = (ctx, ct) =>
+    public static Tweak VariableRefreshRate => CreateDirectXGlobalSwitchTweak(
+        id: "graphics.vrr",
+        name: "Turn on Variable Refresh Rate for windowed games",
+        description:
+            "Extends FreeSync and Variable Refresh Rate to DirectX 11 and windowed or borderless games " +
+            "that do not request it themselves. Applies the next time a game starts.",
+        settingName: VrrSetting,
+        journalPrefix: "vrr",
+        failUnsupportedMessage: "Variable Refresh Rate for windowed games needs Windows 11 22H2 or later.",
+        failWriteMessage: "Could not switch on Variable Refresh Rate for windowed games. The console has the detail.",
+        okMessage: "Variable Refresh Rate for windowed games is on.",
+        failRevertMessage: "Could not put the Variable Refresh Rate setting back. The console has the detail.",
+        okRevertMessage: "Variable Refresh Rate for windowed games is back as it was.");
+
+    /// <summary>
+    /// Windows keeps DirectX user global toggles as "Name=Value;" entries in a single string shared with
+    /// Auto HDR and preferred GPU choices, so apply and revert change only one entry and leave the rest
+    /// of the string as they find it.
+    /// </summary>
+    private static Tweak CreateDirectXGlobalSwitchTweak(
+        string id,
+        string name,
+        string description,
+        string settingName,
+        string journalPrefix,
+        string failUnsupportedMessage,
+        string failWriteMessage,
+        string okMessage,
+        string failRevertMessage,
+        string okRevertMessage,
+        bool includeInOneClick = true,
+        RiskLevel risk = RiskLevel.Safe,
+        string? warning = null)
+    {
+        var previousKey = $"{journalPrefix}.previous";
+        var existedKey = $"{journalPrefix}.valueexisted";
+
+        return new()
         {
-            if (!HasWindowedGamesSetting)
+            Id = id,
+            Name = name,
+            Description = description,
+            Category = TweakCategory.Games,
+            Risk = risk,
+            Warning = warning,
+            IncludeInOneClick = includeInOneClick,
+            ScriptRegistryValues = [GlobalSettings($"{settingName}=1;")],
+
+            ScriptDetectIsQuick = true,
+            ScriptDetect = (ctx, ct) =>
             {
-                return Task.FromResult(TweakState.Unknown);
-            }
-
-            var raw = ctx.Registry.ReadValue(RegistryRoot.CurrentUser, GpuPreferencesKey, GlobalSettingsValue) as string;
-            return Task.FromResult(ReadSetting(raw, WindowedSetting) == "1" ? TweakState.Applied : TweakState.NotApplied);
-        },
-
-        ScriptApply = (ctx, journal, ct) =>
-        {
-            if (!HasWindowedGamesSetting)
-            {
-                return Task.FromResult(TweakResult.Fail("graphics.windowedgames",
-                    "Optimisations for windowed games need Windows 11 22H2 or later."));
-            }
-
-            var raw = ctx.Registry.ReadValue(RegistryRoot.CurrentUser, GpuPreferencesKey, GlobalSettingsValue) as string;
-            var previous = ReadSetting(raw, WindowedSetting);
-            if (previous == "1")
-            {
-                return Task.FromResult(TweakResult.NoChange("graphics.windowedgames"));
-            }
-
-            journal.CapturedState[PreviousWindowedSetting] = previous ?? string.Empty;
-            if (raw is not null)
-            {
-                journal.CapturedState[GlobalSettingsExisted] = "1";
-            }
-
-            return Task.FromResult(ctx.Registry.WriteValue(GlobalSettings(WithSetting(raw, WindowedSetting, "1"))) is null
-                ? TweakResult.Fail("graphics.windowedgames", "Could not switch on optimisations for windowed games. The console has the detail.")
-                : TweakResult.Ok("graphics.windowedgames", "Optimisations for windowed games are on."));
-        },
-
-        ScriptRevert = (ctx, journal, ct) =>
-        {
-            if (!journal.CapturedState.TryGetValue(PreviousWindowedSetting, out var previous))
-            {
-                return Task.FromResult(TweakResult.NoChange("graphics.windowedgames"));
-            }
-
-            // Only "0" is ever put back; anything else in the undo data means the entry was not there.
-            var raw = ctx.Registry.ReadValue(RegistryRoot.CurrentUser, GpuPreferencesKey, GlobalSettingsValue) as string;
-            var restored = WithSetting(raw, WindowedSetting, previous == "0" ? "0" : null);
-
-            // Nothing left and no value to begin with: take the value away again rather than leave it empty.
-            var ok = restored.Length == 0 && !journal.CapturedState.ContainsKey(GlobalSettingsExisted)
-                ? ctx.Registry.RestoreSnapshot(new RegistryValueSnapshot
+                if (!HasWindowedGamesSetting)
                 {
-                    Root = RegistryRoot.CurrentUser,
-                    SubKey = GpuPreferencesKey,
-                    ValueName = GlobalSettingsValue,
-                    KeyExisted = true,
-                    ValueExisted = false
-                })
-                : ctx.Registry.WriteValue(GlobalSettings(restored)) is not null;
+                    return Task.FromResult(TweakState.Unknown);
+                }
 
-            return Task.FromResult(ok
-                ? TweakResult.Ok("graphics.windowedgames", "Optimisations for windowed games are back as they were.")
-                : TweakResult.Fail("graphics.windowedgames", "Could not put the windowed games setting back. The console has the detail."));
-        }
-    };
+                var raw = ctx.Registry.ReadValue(RegistryRoot.CurrentUser, GpuPreferencesKey, GlobalSettingsValue) as string;
+                return Task.FromResult(ReadSetting(raw, settingName) == "1" ? TweakState.Applied : TweakState.NotApplied);
+            },
+
+            ScriptApply = (ctx, journal, ct) =>
+            {
+                if (!HasWindowedGamesSetting)
+                {
+                    return Task.FromResult(TweakResult.Fail(id, failUnsupportedMessage));
+                }
+
+                var raw = ctx.Registry.ReadValue(RegistryRoot.CurrentUser, GpuPreferencesKey, GlobalSettingsValue) as string;
+                var previous = ReadSetting(raw, settingName);
+                if (previous == "1")
+                {
+                    return Task.FromResult(TweakResult.NoChange(id));
+                }
+
+                journal.CapturedState[previousKey] = previous ?? string.Empty;
+                if (raw is not null)
+                {
+                    journal.CapturedState[existedKey] = "1";
+                }
+
+                return Task.FromResult(ctx.Registry.WriteValue(GlobalSettings(WithSetting(raw, settingName, "1"))) is null
+                    ? TweakResult.Fail(id, failWriteMessage)
+                    : TweakResult.Ok(id, okMessage));
+            },
+
+            ScriptRevert = (ctx, journal, ct) =>
+            {
+                if (!journal.CapturedState.TryGetValue(previousKey, out var previous))
+                {
+                    return Task.FromResult(TweakResult.NoChange(id));
+                }
+
+                // Only "0" is ever put back; anything else in the undo data means the entry was not there.
+                var raw = ctx.Registry.ReadValue(RegistryRoot.CurrentUser, GpuPreferencesKey, GlobalSettingsValue) as string;
+                var restored = WithSetting(raw, settingName, previous == "0" ? "0" : null);
+
+                // Nothing left and no value to begin with: take the value away again rather than leave it empty.
+                var ok = restored.Length == 0 && !journal.CapturedState.ContainsKey(existedKey)
+                    ? ctx.Registry.RestoreSnapshot(new RegistryValueSnapshot
+                    {
+                        Root = RegistryRoot.CurrentUser,
+                        SubKey = GpuPreferencesKey,
+                        ValueName = GlobalSettingsValue,
+                        KeyExisted = true,
+                        ValueExisted = false
+                    })
+                    : ctx.Registry.WriteValue(GlobalSettings(restored)) is not null;
+
+                return Task.FromResult(ok
+                    ? TweakResult.Ok(id, okRevertMessage)
+                    : TweakResult.Fail(id, failRevertMessage));
+            },
+
+            PopulateDefaultRollback = (_, journal, _) =>
+            {
+                journal.CapturedState[previousKey] = "0";
+                journal.CapturedState[existedKey] = "1";
+                return Task.CompletedTask;
+            }
+        };
+    }
 
     /// <summary>
     /// AutoGameModeEnabled is the Settings switch itself; AllowAutoGameMode is the older companion value.
@@ -150,8 +201,8 @@ public static class GraphicsTweaks
         Risk = RiskLevel.Safe,
         RegistryValues =
         [
-            new(RegistryRoot.CurrentUser, @"Software\Microsoft\GameBar", "AllowAutoGameMode", 1, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, @"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1, RegistryValueKind.DWord)
+            new(RegistryRoot.CurrentUser, @"Software\Microsoft\GameBar", "AllowAutoGameMode", 1, RegistryValueKind.DWord, RegistryDefault.Of(0)),
+            new(RegistryRoot.CurrentUser, @"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1, RegistryValueKind.DWord, RegistryDefault.Of(0))
         ]
     };
 
@@ -170,7 +221,7 @@ public static class GraphicsTweaks
             "If a game stutters after the restart, undo this tweak.",
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", 2, RegistryValueKind.DWord)
+            new(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", 2, RegistryValueKind.DWord, RegistryDefault.Of(1))
         ]
     };
 }

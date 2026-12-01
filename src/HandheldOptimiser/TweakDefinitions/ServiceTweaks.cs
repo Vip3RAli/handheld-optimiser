@@ -32,6 +32,8 @@ public static class ServiceTweaks
     /// app's Cowork service was here too, but its package lets no one change how it starts, so the library
     /// stops it as a game starts instead (see WindowsProcessOptimiser).
     /// </summary>
+    private readonly record struct ServiceDefault(string Name, int DefaultStart, bool DefaultDelayed = false, bool DefaultRunning = false);
+
     public static Tweak BackgroundExtras => DisableServices(
         id: "services.extras",
         name: "Turn off Logitech lighting and MIDI services",
@@ -41,7 +43,11 @@ public static class ServiceTweaks
         warning:
             "Logitech Dynamic Lighting and MIDI instruments and controllers stop working until this is undone.",
         includeInOneClick: false,
-        services: ["logi_lamparray_service", "midisrv"]);
+        services:
+        [
+            new("logi_lamparray_service", 2, DefaultRunning: true),
+            new("midisrv", 2, DefaultRunning: true)
+        ]);
 
     public static Tweak CompatibilityAssistant => DisableServices(
         id: "services.pcasvc",
@@ -52,7 +58,7 @@ public static class ServiceTweaks
         risk: RiskLevel.Safe,
         warning: null,
         includeInOneClick: true,
-        services: ["PcaSvc"]);
+        services: [new("PcaSvc", 2, DefaultRunning: true)]);
 
     public static Tweak LinkTracking => DisableServices(
         id: "services.trkwks",
@@ -63,7 +69,7 @@ public static class ServiceTweaks
         risk: RiskLevel.Safe,
         warning: null,
         includeInOneClick: true,
-        services: ["TrkWks"]);
+        services: [new("TrkWks", 2, DefaultRunning: true)]);
 
     /// <summary>
     /// All of these are Manual and stopped on a stock Ally, so disabling them frees nothing at runtime.
@@ -86,17 +92,17 @@ public static class ServiceTweaks
         includeInOneClick: false,
         services:
         [
-            "RetailDemo",
-            "WalletService",
-            "SEMgrSvc",
-            "PhoneSvc",
-            "MapsBroker",
-            "SharedAccess",
-            "icssvc",
-            "wisvc",
-            "WpcMonSvc",
-            "WMPNetworkSvc",
-            "AxInstSV"
+            new("RetailDemo", 3),
+            new("WalletService", 3),
+            new("SEMgrSvc", 3),
+            new("PhoneSvc", 3),
+            new("MapsBroker", 3),
+            new("SharedAccess", 3),
+            new("icssvc", 3),
+            new("wisvc", 3),
+            new("WpcMonSvc", 3),
+            new("WMPNetworkSvc", 3),
+            new("AxInstSV", 3)
         ]);
 
     public static Tweak SysMain => DisableServices(
@@ -108,7 +114,7 @@ public static class ServiceTweaks
         risk: RiskLevel.Safe,
         warning: null,
         includeInOneClick: true,
-        services: ["SysMain"]);
+        services: [new("SysMain", 2, DefaultRunning: true)]);
 
     public static Tweak SearchIndexer => DisableServices(
         id: "services.wsearch",
@@ -122,7 +128,7 @@ public static class ServiceTweaks
             "index (such as Outlook search) return fewer results. Launching apps from Start by name " +
             "still works.",
         includeInOneClick: false,
-        services: ["WSearch"]);
+        services: [new("WSearch", 2, DefaultDelayed: true, DefaultRunning: true)]);
 
     public static Tweak PrintAndFax => DisableServices(
         id: "services.printfax",
@@ -134,7 +140,7 @@ public static class ServiceTweaks
             "Nothing can print while this is on, including \"Microsoft Print to PDF\". Undo this tweak " +
             "before printing or adding a printer.",
         includeInOneClick: false,
-        services: ["Spooler", "Fax"]);
+        services: [new("Spooler", 2, DefaultRunning: true), new("Fax", 3)]);
 
     private static Tweak DisableServices(
         string id,
@@ -143,7 +149,7 @@ public static class ServiceTweaks
         RiskLevel risk,
         string? warning,
         bool includeInOneClick,
-        string[] services) => new()
+        ServiceDefault[] services) => new()
     {
         Id = id,
         Name = name,
@@ -159,7 +165,7 @@ public static class ServiceTweaks
         ScriptDetect = (ctx, _) =>
         {
             var startTypes = services
-                .Select(s => ctx.Registry.ReadValue(RegistryRoot.LocalMachine, $@"{ServicesKey}\{s}", "Start"))
+                .Select(s => ctx.Registry.ReadValue(RegistryRoot.LocalMachine, $@"{ServicesKey}\{s.Name}", "Start"))
                 .OfType<int>()
                 .ToList();
 
@@ -181,9 +187,9 @@ public static class ServiceTweaks
         {
             foreach (var service in services)
             {
-                if (SafetyGuard.IsServiceProtected(service, out var reason))
+                if (SafetyGuard.IsServiceProtected(service.Name, out var reason))
                 {
-                    ctx.Log.Error($"BLOCKED service {service}: {reason}");
+                    ctx.Log.Error($"BLOCKED service {service.Name}: {reason}");
                     return TweakResult.Blocked(id, reason!);
                 }
             }
@@ -194,25 +200,25 @@ public static class ServiceTweaks
 
             foreach (var service in services)
             {
-                var start = ctx.Registry.ReadValue(RegistryRoot.LocalMachine, $@"{ServicesKey}\{service}", "Start");
+                var start = ctx.Registry.ReadValue(RegistryRoot.LocalMachine, $@"{ServicesKey}\{service.Name}", "Start");
 
                 if (start is not int startType)
                 {
-                    ctx.Log.Trace($"    {service}: not installed on this system, skipping");
+                    ctx.Log.Trace($"    {service.Name}: not installed on this system, skipping");
                     continue;
                 }
 
                 if (startType == 4)
                 {
-                    ctx.Log.Trace($"    {service}: already disabled");
+                    ctx.Log.Trace($"    {service.Name}: already disabled");
                     continue;
                 }
 
-                var delayed = ctx.Registry.ReadValue(RegistryRoot.LocalMachine, $@"{ServicesKey}\{service}", "DelayedAutostart");
+                var delayed = ctx.Registry.ReadValue(RegistryRoot.LocalMachine, $@"{ServicesKey}\{service.Name}", "DelayedAutostart");
 
-                journal.CapturedState[$"service.{service}.start"] = startType.ToString();
-                journal.CapturedState[$"service.{service}.delayed"] = delayed is int d && d == 1 ? "1" : "0";
-                toChange.Add(service);
+                journal.CapturedState[$"service.{service.Name}.start"] = startType.ToString();
+                journal.CapturedState[$"service.{service.Name}.delayed"] = delayed is int d && d == 1 ? "1" : "0";
+                toChange.Add(service.Name);
             }
 
             if (toChange.Count == 0)
@@ -269,19 +275,19 @@ public static class ServiceTweaks
 
             foreach (var service in services)
             {
-                if (!journal.CapturedState.TryGetValue($"service.{service}.start", out var start))
+                if (!journal.CapturedState.TryGetValue($"service.{service.Name}.start", out var start))
                 {
                     continue;
                 }
 
-                if (SafetyGuard.IsServiceProtected(service, out var reason))
+                if (SafetyGuard.IsServiceProtected(service.Name, out var reason))
                 {
-                    ctx.Log.Error($"BLOCKED service {service}: {reason}");
+                    ctx.Log.Error($"BLOCKED service {service.Name}: {reason}");
                     return TweakResult.Blocked(id, reason!);
                 }
 
-                journal.CapturedState.TryGetValue($"service.{service}.delayed", out var delayed);
-                journal.CapturedState.TryGetValue($"service.{service}.status", out var runState);
+                journal.CapturedState.TryGetValue($"service.{service.Name}.delayed", out var delayed);
+                journal.CapturedState.TryGetValue($"service.{service.Name}.status", out var runState);
 
                 var scStart = start switch
                 {
@@ -292,7 +298,7 @@ public static class ServiceTweaks
                     _ => "demand"
                 };
 
-                lines.Add($"Restore-Svc '{service}' '{scStart}' {(runState == "Running" ? "$true" : "$false")}");
+                lines.Add($"Restore-Svc '{service.Name}' '{scStart}' {(runState == "Running" ? "$true" : "$false")}");
             }
 
             if (lines.Count == 0)
@@ -326,6 +332,23 @@ public static class ServiceTweaks
             return outcome.Succeeded
                 ? TweakResult.Ok(id, $"\"{name}\" undone.")
                 : TweakResult.Fail(id, "One or more services could not be restored. The console has the detail.");
+        },
+
+        PopulateDefaultRollback = (ctx, journal, _) =>
+        {
+            foreach (var service in services)
+            {
+                if (ctx.Registry.ReadValue(RegistryRoot.LocalMachine, $@"{ServicesKey}\{service.Name}", "Start") is not int)
+                {
+                    continue;
+                }
+
+                journal.CapturedState[$"service.{service.Name}.start"] = service.DefaultStart.ToString();
+                journal.CapturedState[$"service.{service.Name}.delayed"] = service.DefaultDelayed ? "1" : "0";
+                journal.CapturedState[$"service.{service.Name}.status"] = service.DefaultRunning ? "Running" : "Stopped";
+            }
+
+            return Task.CompletedTask;
         }
     };
 }

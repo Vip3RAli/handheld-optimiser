@@ -167,7 +167,8 @@ public static class ArmouryCrateTweaks
         ScriptDetectIsQuick = true,
         ScriptDetect = (ctx, _) => Task.FromResult(Detect(ctx.Registry)),
         ScriptApply = ApplyAsync,
-        ScriptRevert = RevertAsync
+        ScriptRevert = RevertAsync,
+        PopulateDefaultRollback = PopulateDefaultRollbackAsync
     };
 
     /// <summary>
@@ -314,6 +315,56 @@ public static class ArmouryCrateTweaks
         return outcome.Succeeded
             ? TweakResult.Ok(Id, $"\"{Name}\" undone.")
             : TweakResult.Fail(Id, "Armoury Crate could not be fully restored. The console has the detail.");
+    }
+
+    private static async Task PopulateDefaultRollbackAsync(TweakContext ctx, TweakJournalEntry journal, CancellationToken ct)
+    {
+        foreach (var service in ServicesInStopOrder.Concat(UpdateServices))
+        {
+            if (ctx.Registry.ReadValue(RegistryRoot.LocalMachine, $@"{ServicesKey}\{service}", "Start") is not int)
+            {
+                continue;
+            }
+
+            // Stock Ally defaults: every listed service is Automatic except asusm (Manual).
+            journal.CapturedState[$"service.{service}.start"] = service.Equals("asusm", StringComparison.OrdinalIgnoreCase) ? "3" : "2";
+            journal.CapturedState[$"service.{service}.delayed"] = "0";
+        }
+
+        if (ctx.Registry.ReadValue(RegistryRoot.LocalMachine, RunKey32, ScreenManagerEntry) is not null)
+        {
+            journal.CapturedState[ScreenManagerJournalKey] = Absent;
+        }
+
+        journal.CapturedState[OemWidgetJournalKey] = CommandCenterFamily;
+
+        if (ctx.Registry is RegistryHelper)
+        {
+            var probe = await ctx.Runner.RunScriptAsync(
+                $$"""
+                $ErrorActionPreference = 'SilentlyContinue'
+                $task = Get-ScheduledTask -TaskPath {{Quote(TaskFolder)}} -TaskName {{Quote(TaskLeaf)}}
+                if ($task) { Write-Output 'TASK=1' }
+                $widget = @(Get-AppxPackage -Name {{Quote(CommandCenterPackage)}})
+                if ($widget.Count -eq 0) {
+                    $kept = @(Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq {{Quote(CommandCenterPackage)}} })
+                    if ($kept.Count -gt 0) { Write-Output 'WIDGET=RESTORE' }
+                }
+                """,
+                "Check Armoury Crate scheduled task and Game Bar widget",
+                ct,
+                echoScript: false);
+
+            if (probe.OutputLines.Contains("TASK=1"))
+            {
+                journal.CapturedState["task.framework"] = "Ready";
+            }
+
+            if (probe.OutputLines.Contains("WIDGET=RESTORE"))
+            {
+                journal.CapturedState[WidgetJournalKey] = "removed";
+            }
+        }
     }
 
     /// <summary>

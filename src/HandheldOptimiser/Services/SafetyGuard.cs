@@ -272,13 +272,15 @@ public static class SafetyGuard
     private static List<string> BuildDeletableRoots()
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var localLow = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow");
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
 
         string[] roots =
         [
-            // DirectX and AMD shader caches. The drivers rebuild these on demand. The rest of the AMD
-            // folder (Radeon Software settings, ReLive recordings) is deliberately not listed.
+            // DirectX, AMD and Intel shader caches. The drivers rebuild these on demand. The rest of the AMD/Intel
+            // folders (Radeon Software settings, ReLive recordings) are deliberately not listed.
             System.IO.Path.Combine(local, "D3DSCache"),
             System.IO.Path.Combine(local, "AMD", "DxCache"),
             System.IO.Path.Combine(local, "AMD", "DxcCache"),
@@ -287,6 +289,11 @@ public static class SafetyGuard
             System.IO.Path.Combine(local, "AMD", "OglCache"),
             System.IO.Path.Combine(local, "AMD", "GLCache"),
             System.IO.Path.Combine(local, "AMD", "cl.cache"),
+            System.IO.Path.Combine(local, "Intel", "ShaderCache"),
+            System.IO.Path.Combine(local, "Intel", "DxCache"),
+            System.IO.Path.Combine(local, "Intel", "DxcCache"),
+            System.IO.Path.Combine(local, "Intel", "VkCache"),
+            System.IO.Path.Combine(localLow, "Intel", "ShaderCache"),
 
             // Crash dumps and error reports.
             System.IO.Path.Combine(windows, "Minidump"),

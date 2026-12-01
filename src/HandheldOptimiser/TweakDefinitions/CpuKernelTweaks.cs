@@ -11,10 +11,14 @@ public static class CpuKernelTweaks
 {
     private const string ProcessorSubgroup = "54533251-82be-4824-96c1-47b60b740d00";
     private const string PciExpressSubgroup = "501a4d13-42af-4429-9fd1-a8218c268e20";
+    private const string UsbSubgroup = "2a737441-1930-4402-8d77-b2bebba308a3";
+    private const string DiskSubgroup = "0012ee47-9041-4b5d-9b77-535fba8b1442";
 
     private const string EppSetting = "36687f9e-e3a5-4dbf-b1dc-15eb381c6863";
     private const string CoreParkingMinSetting = "0cc5b647-c1df-4637-891a-dec35c318583";
     private const string PcieAspmSetting = "ee12f906-d277-404b-b6da-e5fa1a576df5";
+    private const string UsbSelectiveSuspendSetting = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";
+    private const string NvmeLatencyToleranceSetting = "fc95af4d-40e7-4b6d-835a-56d131dbc80e";
 
     private const string MultimediaProfileKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile";
     private const string GamesTaskKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games";
@@ -29,6 +33,8 @@ public static class CpuKernelTweaks
         ApuEnergyPreference,
         AcPcieAspmOff,
         AcCoreUnpark,
+        AcUsbSelectiveSuspendOff,
+        AcNvmePowerSavingOff,
         SvcHostMerge,
         MemoryCompression
     ];
@@ -49,7 +55,7 @@ public static class CpuKernelTweaks
         RegistryValues =
         [
             new(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Control\PriorityControl",
-                "Win32PrioritySeparation", 0x26, RegistryValueKind.DWord)
+                "Win32PrioritySeparation", 0x26, RegistryValueKind.DWord, RegistryDefault.Of(2))
         ]
     };
 
@@ -70,11 +76,11 @@ public static class CpuKernelTweaks
         RequiresReboot = true,
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, MultimediaProfileKey, "SystemResponsiveness", 10, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, GamesTaskKey, "GPU Priority", 8, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, GamesTaskKey, "Priority", 6, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, GamesTaskKey, "Scheduling Category", "High", RegistryValueKind.String),
-            new(RegistryRoot.LocalMachine, GamesTaskKey, "SFIO Priority", "High", RegistryValueKind.String)
+            new(RegistryRoot.LocalMachine, MultimediaProfileKey, "SystemResponsiveness", 10, RegistryValueKind.DWord, RegistryDefault.Of(20)),
+            new(RegistryRoot.LocalMachine, GamesTaskKey, "GPU Priority", 8, RegistryValueKind.DWord, RegistryDefault.Of(8)),
+            new(RegistryRoot.LocalMachine, GamesTaskKey, "Priority", 6, RegistryValueKind.DWord, RegistryDefault.Of(2)),
+            new(RegistryRoot.LocalMachine, GamesTaskKey, "Scheduling Category", "High", RegistryValueKind.String, RegistryDefault.Of("Medium")),
+            new(RegistryRoot.LocalMachine, GamesTaskKey, "SFIO Priority", "High", RegistryValueKind.String, RegistryDefault.Of("Normal"))
         ]
     };
 
@@ -99,7 +105,7 @@ public static class CpuKernelTweaks
             "increase idle battery drain.",
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, KernelKey, "GlobalTimerResolutionRequests", 1, RegistryValueKind.DWord)
+            new(RegistryRoot.LocalMachine, KernelKey, "GlobalTimerResolutionRequests", 1, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 
@@ -123,7 +129,9 @@ public static class CpuKernelTweaks
         subgroup: ProcessorSubgroup,
         setting: EppSetting,
         ac: 65,
-        dc: 75);
+        dc: 75,
+        defaultAc: 50,
+        defaultDc: 50);
 
     /// <summary>
     /// Disables PCI Express Link State Power Management (ASPM) on AC power only, reducing NVMe and
@@ -142,7 +150,9 @@ public static class CpuKernelTweaks
         subgroup: PciExpressSubgroup,
         setting: PcieAspmSetting,
         ac: 0,
-        dc: null);
+        dc: null,
+        defaultAc: 1,
+        defaultDc: null);
 
     /// <summary>
     /// Prevents Windows from parking CPU cores while plugged in, removing wake-up latency spikes in
@@ -161,7 +171,44 @@ public static class CpuKernelTweaks
         subgroup: ProcessorSubgroup,
         setting: CoreParkingMinSetting,
         ac: 100,
-        dc: null);
+        dc: null,
+        defaultAc: 10,
+        defaultDc: null);
+
+    public static Tweak AcUsbSelectiveSuspendOff => PowerPlanHelper.CreateTweak(
+        id: "cpu.ac_usb_suspend",
+        name: "Turn off USB power saving when plugged in",
+        description:
+            "Disables USB Selective Suspend on mains power so docked controllers, USB-C hubs and " +
+            "external SSDs do not sleep and hitch, while keeping battery savings unplugged.",
+        category: TweakCategory.System,
+        risk: RiskLevel.Safe,
+        warning: null,
+        includeInOneClick: true,
+        subgroup: UsbSubgroup,
+        setting: UsbSelectiveSuspendSetting,
+        ac: 0,
+        dc: null,
+        defaultAc: 1,
+        defaultDc: null);
+
+    public static Tweak AcNvmePowerSavingOff => PowerPlanHelper.CreateTweak(
+        id: "cpu.ac_nvme_power",
+        name: "Turn off NVMe SSD power saving when plugged in",
+        description:
+            "Sets Primary NVMe Power State Transition Latency Tolerance to 0 ms on mains power so " +
+            "the SSD stays active between asset reads, smoothing open-world streaming stutters " +
+            "without affecting battery runtime.",
+        category: TweakCategory.System,
+        risk: RiskLevel.Safe,
+        warning: null,
+        includeInOneClick: true,
+        subgroup: DiskSubgroup,
+        setting: NvmeLatencyToleranceSetting,
+        ac: 0,
+        dc: null,
+        defaultAc: 50,
+        defaultDc: null);
 
     /// <summary>
     /// Windows 11 splits services into separate svchost processes once RAM exceeds SvcHostSplitThresholdInKB.
@@ -184,7 +231,7 @@ public static class CpuKernelTweaks
             "16 GB handhelds running tight on shared memory.",
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, ControlKey, "SvcHostSplitThresholdInKB", 67108864, RegistryValueKind.DWord)
+            new(RegistryRoot.LocalMachine, ControlKey, "SvcHostSplitThresholdInKB", 67108864, RegistryValueKind.DWord, RegistryDefault.Of(3670016))
         ]
     };
 
@@ -267,6 +314,12 @@ public static class CpuKernelTweaks
             return outcome.Succeeded
                 ? TweakResult.Ok("cpu.memory_compression", "Windows memory compression turned back on.", rebootRequired: true)
                 : TweakResult.Fail("cpu.memory_compression", "Could not turn memory compression back on. The console has the detail.");
+        },
+
+        PopulateDefaultRollback = (_, journal, _) =>
+        {
+            journal.CapturedState[CompressionJournalKey] = "Enabled";
+            return Task.CompletedTask;
         }
     };
 

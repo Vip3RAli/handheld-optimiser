@@ -184,25 +184,55 @@ public sealed class TweakEngine
             CapturedState = new Dictionary<string, string>(entry.CapturedState)
         });
 
+    public bool HasUndoDataFor(Tweak tweak) => _journal.Find(tweak.Id) is not null;
+
+    public bool CanRevertToDefault(Tweak tweak) => tweak.HasDefaultRollback;
+
     /// <summary>
     /// Reverts a tweak using the snapshot recorded when it was applied. A tweak with no journal entry
-    /// cannot be reverted, which is reported rather than silently no-oping.
+    /// cannot be reverted unless <paramref name="useDefaultIfMissing"/> is true and the tweak defines
+    /// known-good Windows defaults.
     /// </summary>
-    public async Task<TweakResult> RevertAsync(Tweak tweak, CancellationToken ct = default)
+    public async Task<TweakResult> RevertAsync(Tweak tweak, CancellationToken ct = default, bool useDefaultIfMissing = false)
     {
         var entry = _journal.Find(tweak.Id);
+        var usingDefault = false;
 
         if (entry is null)
         {
-            var message = $"No undo data recorded for \"{tweak.Name}\". It was not applied by this app, " +
-                          "so there is no original value to restore.";
-            _log.Warning(message);
-            return TweakResult.Blocked(tweak.Id, message);
+            if (useDefaultIfMissing && tweak.HasDefaultRollback)
+            {
+                try
+                {
+                    entry = await tweak.BuildDefaultRollbackJournalAsync(_context, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _log.Error($"Could not prepare default rollback for \"{tweak.Name}\": {ex.Message}");
+                    return TweakResult.Fail(tweak.Id, $"\"{tweak.Name}\" could not be reset to its Windows default. The console has the detail.");
+                }
+
+                usingDefault = entry is not null;
+            }
+
+            if (entry is null)
+            {
+                var message = $"No undo data recorded for \"{tweak.Name}\". It was not applied by this app, " +
+                              "so there is no original value to restore.";
+                _log.Warning(message);
+                return TweakResult.Blocked(tweak.Id, message);
+            }
+
+            _log.Info($"No undo data recorded for \"{tweak.Name}\"; restoring known-good Windows default.");
         }
 
         var result = await tweak.RevertAsync(_context, entry, ct);
 
-        if (!result.IsFailure)
+        if (!result.IsFailure && !usingDefault)
         {
             _journal.Remove(tweak.Id);
         }
