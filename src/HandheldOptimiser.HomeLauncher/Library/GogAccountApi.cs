@@ -334,7 +334,9 @@ internal static class GogAccountApi
                 }
 
                 DateTimeOffset? at = Str(item, "date_unlocked") is { } date && DateTimeOffset.TryParse(date, out var when) ? when : null;
-                list.Add(new AchievementItem(id, Str(item, "name") ?? id, Str(item, "description"), at is not null, at));
+                var iconUrl = Achievements.SafeIconUrl(Str(item, "image_url_unlocked"));
+                var lockedIconUrl = Achievements.SafeIconUrl(Str(item, "image_url_locked"));
+                list.Add(new AchievementItem(id, Str(item, "name") ?? id, Str(item, "description"), at is not null, at, iconUrl, lockedIconUrl));
             }
 
             return list.Count > 0

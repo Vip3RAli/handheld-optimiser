@@ -60,7 +60,8 @@ internal static class OverlayApp
             try
             {
                 var process = OverlayReadings.ForegroundProcess();
-                var status = await AutoTdp.OverlayAsync(process);
+                var fullScreen = Native.IsFullScreenExperience() || OverlayReadings.IsD3DFullScreen();
+                var status = await AutoTdp.OverlayAsync(process, fullScreen);
                 if (status is null)
                 {
                     if (++misses >= MissesToEnd)

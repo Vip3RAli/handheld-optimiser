@@ -33,6 +33,9 @@ internal sealed record StoreSession
     /// <summary>Where the account's picture is, for a store that has one (Xbox).</summary>
     public string? Picture { get; init; }
 
+    /// <summary>The account's Gamerscore, for Xbox.</summary>
+    public int? Gamerscore { get; init; }
+
     /// <summary>The store no longer accepts the tokens: the player has to sign in again.</summary>
     public bool NeedsSignIn { get; init; }
 

@@ -27,6 +27,9 @@ internal sealed class AccountsMenu
     /// <summary>Told when a store is signed out of, so what shows the account elsewhere can follow.</summary>
     public event Action? SignedOut;
 
+    /// <summary>Told when an account's profile/Gamerscore may have changed after syncing.</summary>
+    public event Action? AccountUpdated;
+
     // Each store's Sign out row, which a first press arms.
     private readonly Dictionary<GameStore, Button> _signOutRows = [];
 
@@ -191,6 +194,12 @@ internal sealed class AccountsMenu
             _continue.ForgetInfo();
             _continue.Update();
 
+            if (store == GameStore.Xbox)
+            {
+                XboxAccountApi.InvalidateProfileCache();
+                AccountUpdated?.Invoke();
+            }
+
             _notices.Show(!StoreSessions.SignedIn(store)
                 ? $"{name} wants you to sign in again. Press {name} to do it."
                 : store == GameStore.Epic && withAchievements == 0
@@ -271,6 +280,11 @@ internal sealed class AccountsMenu
             LibrarySettings.AchievementsSyncedAt = DateTimeOffset.Now;
             _continue.ForgetInfo();
             _continue.Update();
+            if (games.Any(g => g.Store == GameStore.Xbox) && StoreSessions.SignedIn(GameStore.Xbox))
+            {
+                XboxAccountApi.InvalidateProfileCache();
+                AccountUpdated?.Invoke();
+            }
             Program.Log($"Synced achievements for every game{(quiet ? " (daily)" : "")}: {unlocked} unlocked across {withAchievements}");
 
             if (!quiet)
@@ -280,10 +294,14 @@ internal sealed class AccountsMenu
                     : $"Synced {unlocked} unlocked achievements across {withAchievements} {(withAchievements == 1 ? "game" : "games")}.");
             }
         }
-        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.IO.IOException or TaskCanceledException)
+        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
         {
             // Tried again on the next look after the scan, since the time is only kept when it worked.
             Program.Log($"Could not sync every game's achievements: {ex.Message}");
+            if (!quiet)
+            {
+                _notices.Show("Achievements could not be synced right now.");
+            }
         }
         finally
         {

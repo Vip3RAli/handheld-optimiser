@@ -28,6 +28,7 @@ internal static partial class Cleanup
     private static readonly TimeSpan TempMinimumAge = TimeSpan.FromDays(1);
 
     private static string Local => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    private static string LocalLow => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow");
 
     /// <summary>This user's temp folder.</summary>
     public static IReadOnlyList<string> TempFolders => [Path.GetTempPath()];
@@ -45,7 +46,11 @@ internal static partial class Cleanup
         Path.Combine(Local, "AMD", "GLCache"),
         Path.Combine(Local, "NVIDIA", "DXCache"),
         Path.Combine(Local, "NVIDIA", "GLCache"),
-        Path.Combine(Local, "Intel", "ShaderCache")
+        Path.Combine(Local, "Intel", "ShaderCache"),
+        Path.Combine(Local, "Intel", "DxCache"),
+        Path.Combine(Local, "Intel", "DxcCache"),
+        Path.Combine(Local, "Intel", "VkCache"),
+        Path.Combine(LocalLow, "Intel", "ShaderCache")
     ];
 
     /// <summary>The space the files in the folders take, for the menu rows.</summary>

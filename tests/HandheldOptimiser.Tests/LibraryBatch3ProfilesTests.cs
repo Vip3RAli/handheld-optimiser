@@ -93,7 +93,7 @@ public sealed class LibraryBatch3ProfilesTests : IDisposable
         Assert.Contains("72 fps", description);
         Assert.Contains("25 W max", description);
         Assert.Contains("CPU boost efficient", description);
-        Assert.Contains("AC boost bursts off", description);
+        Assert.Contains("AC boost off", description);
         Assert.Contains("FreeSync on", description);
         Assert.Contains("gamepad controls", description);
     }

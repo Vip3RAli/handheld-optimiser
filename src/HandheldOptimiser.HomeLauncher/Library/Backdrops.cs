@@ -20,7 +20,7 @@ internal static class Backdrops
 {
     // The shade from top to bottom: lighter behind the tiles, darker under the title and the hints.
     private static readonly (double Offset, double Alpha)[] ShadeStops = [(0, 0.82), (0.45, 0.66), (1, 0.90)];
-    private const double ShadeRed = 0x0F, ShadeGreen = 0x11, ShadeBlue = 0x15;
+    internal const double ShadeRed = 0x0F, ShadeGreen = 0x11, ShadeBlue = 0x15;
 
     // Three passes of a box blur come close to a Gaussian one.
     private const int BlurPasses = 3;
@@ -72,6 +72,21 @@ internal static class Backdrops
         finally
         {
             BufferPool.Return(pixels);
+        }
+    }
+
+    internal static byte[] BuildGradientPixels(Color from, Color to, int width, int height, double shade)
+    {
+        var rented = GradientPixels(from, to, width, height, shade);
+        try
+        {
+            var exact = new byte[width * height * BytesPerPixel];
+            Buffer.BlockCopy(rented, 0, exact, 0, exact.Length);
+            return exact;
+        }
+        finally
+        {
+            BufferPool.Return(rented);
         }
     }
 
@@ -285,13 +300,13 @@ internal static class Backdrops
 
     // A picture is the point of this background, so it gets less of the shade than a plain gradient
     // needs to stay out of the way of the text.
-    private const double PictureShade = 0.72;
+    internal const double PictureShade = 0.72;
 
     // The share of the picture's height, on the side that meets the gradient, over which it fades into it.
-    private const double FadeShare = 0.4;
+    internal const double FadeShare = 0.4;
 
     /// <summary>Eases in and out, so the fade has no visible start or end line.</summary>
-    private static double Smooth(double t) => t * t * (3 - 2 * t);
+    internal static double Smooth(double t) => t * t * (3 - 2 * t);
 
     /// <summary>
     /// The picture, decoded no wider than it will be used. Steam's banner art is 3840 pixels wide, twice a
@@ -354,19 +369,7 @@ internal static class Backdrops
         var workBytes = workWidth * workHeight * BytesPerPixel;
         if (radius > 0)
         {
-            var scratch = BufferPool.Rent(workBytes);
-            try
-            {
-                for (var pass = 0; pass < BlurPasses; pass++)
-                {
-                    BlurRows(work, scratch, workWidth, workHeight, radius);
-                    BlurColumns(scratch, work, workWidth, workHeight, radius);
-                }
-            }
-            finally
-            {
-                BufferPool.Return(scratch);
-            }
+            ApplyBoxBlur(work, workWidth, workHeight, radius);
         }
 
         if (divisor == 1)
@@ -419,6 +422,28 @@ internal static class Backdrops
             {
                 BufferPool.Return(pixels);
             }
+        }
+    }
+
+    internal static void ApplyBoxBlur(byte[] pixels, int width, int height, int radius)
+    {
+        if (radius <= 0)
+        {
+            return;
+        }
+
+        var scratch = BufferPool.Rent(width * height * BytesPerPixel);
+        try
+        {
+            for (var pass = 0; pass < BlurPasses; pass++)
+            {
+                BlurRows(pixels, scratch, width, height, radius);
+                BlurColumns(scratch, pixels, width, height, radius);
+            }
+        }
+        finally
+        {
+            BufferPool.Return(scratch);
         }
     }
 
@@ -498,7 +523,7 @@ internal static class Backdrops
         return pixels;
     }
 
-    private static double[] ShadeByRow(int height, double strength)
+    internal static double[] ShadeByRow(int height, double strength)
     {
         var alphas = new double[height];
         for (var y = 0; y < height; y++)
@@ -527,7 +552,7 @@ internal static class Backdrops
         return (hash >> 24) / 255.0 - 0.5;
     }
 
-    private static byte Round(double value) => (byte)Math.Clamp(value + 0.5, 0, 255);
+    internal static byte Round(double value) => (byte)Math.Clamp(value + 0.5, 0, 255);
 
     private static BitmapSource Frozen(byte[] pixels, int width, int height)
     {

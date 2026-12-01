@@ -127,12 +127,15 @@ public class SteamSignInTests
               <achievements>
                 <achievement closed="1">
                   <iconClosed><![CDATA[https://example.invalid/a.jpg]]></iconClosed>
+                  <iconOpen><![CDATA[https://example.invalid/a_gray.jpg]]></iconOpen>
                   <name><![CDATA[Lilac and Gooseberries]]></name>
                   <apiname><![CDATA[lilac]]></apiname>
                   <description><![CDATA[Find Yennefer of Vengerberg.]]></description>
                   <unlockTimestamp>1651488166</unlockTimestamp>
                 </achievement>
                 <achievement closed="0">
+                  <iconClosed><![CDATA[http://example.invalid/b.jpg]]></iconClosed>
+                  <iconOpen><![CDATA[https://example.invalid/b_gray.jpg]]></iconOpen>
                   <name><![CDATA[Card Collector]]></name>
                   <apiname><![CDATA[cards]]></apiname>
                   <description><![CDATA[]]></description>
@@ -150,8 +153,14 @@ public class SteamSignInTests
         Assert.Equal("lilac", first.Id);
         Assert.Equal("Lilac and Gooseberries", first.Name);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1651488166), first.UnlockedAt);
+        Assert.Equal("https://example.invalid/a.jpg", first.IconUrl);
+        Assert.Equal("https://example.invalid/a_gray.jpg", first.LockedIconUrl);
+        Assert.Equal("https://example.invalid/a.jpg", first.DisplayIconUrl);
         Assert.Null(achievements.Items[1].Description);
         Assert.Null(achievements.Items[1].UnlockedAt);
+        Assert.Equal("https://example.invalid/b.jpg", achievements.Items[1].IconUrl);
+        Assert.Equal("https://example.invalid/b_gray.jpg", achievements.Items[1].LockedIconUrl);
+        Assert.Equal("https://example.invalid/b_gray.jpg", achievements.Items[1].DisplayIconUrl);
     }
 
     [Fact]
@@ -169,7 +178,7 @@ public class SteamSignInTests
     {
         const string list = """
             {"response":{"achievements":[
-              {"internal_name":"LILAC","localized_name":"Lilac and Gooseberries","localized_desc":"Find Yennefer of Vengerberg.","hidden":true,"player_percent_unlocked":"60.3"},
+              {"internal_name":"LILAC","localized_name":"Lilac and Gooseberries","localized_desc":"Find Yennefer of Vengerberg.","hidden":true,"player_percent_unlocked":"60.3","icon":"abc.jpg","icon_gray":"abc_gray.jpg"},
               {"internal_name":"CARDS","localized_name":"Card Collector","localized_desc":"","hidden":false}]}}
             """;
         const string unlocked = """
@@ -181,7 +190,10 @@ public class SteamSignInTests
         Assert.NotNull(achievements);
         Assert.Equal(1, achievements.Unlocked);
         Assert.Equal(2, achievements.Total);
-        Assert.True(achievements.Items.Single(i => i.Id == "LILAC").Unlocked);
+        var lilac = achievements.Items.Single(i => i.Id == "LILAC");
+        Assert.True(lilac.Unlocked);
+        Assert.Equal("https://shared.fastly.steamstatic.com/community_assets/images/apps/292030/abc.jpg", lilac.IconUrl);
+        Assert.Equal("https://shared.fastly.steamstatic.com/community_assets/images/apps/292030/abc_gray.jpg", lilac.LockedIconUrl);
         Assert.Null(achievements.Items.Single(i => i.Id == "CARDS").Description);
 
         // Without the unlocked answer, all are listed locked.

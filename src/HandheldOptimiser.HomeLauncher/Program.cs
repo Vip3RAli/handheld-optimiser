@@ -199,7 +199,8 @@ internal static class Program
             change = new Library.RadeonSettings.Change(name, on, number);
         }
 
-        var is3DChange = change is not null && change.Value.Name != PowerService.RadeonState.FreeSyncName;
+        var isDisplayChange = change is { Name: PowerService.RadeonState.FreeSyncName or PowerService.RadeonState.VariBrightName };
+        var is3DChange = change is not null && !isDisplayChange;
         if (Library.RadeonSettings.Apply(change, includeFreeSync: !is3DChange) is not { } state)
         {
             return 1;

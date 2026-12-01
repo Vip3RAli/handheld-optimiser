@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO;
+using HandheldOptimiser.PowerService;
 
 namespace HandheldOptimiser.HomeLauncher.Library;
 
@@ -13,8 +15,13 @@ internal enum StatTone
 /// <summary>One tile of the stats screen: a short name, a big value, and its unit beside it.</summary>
 /// <param name="Fraction">How far along the line under the value is filled, 0 to 1, or null for no line.</param>
 /// <param name="Caption">A few small words at the tile's top right, such as the frame rate aimed for, or none.</param>
+/// <param name="SecondaryValue">Optional secondary reading shown beside the primary value (e.g. CPU clock GHz).</param>
+/// <param name="SecondaryUnit">Unit for <paramref name="SecondaryValue"/>.</param>
 internal sealed record StatTile(string Label, string Value, string Unit, StatTone Tone = StatTone.Normal,
-    double? Fraction = null, string Caption = "");
+    double? Fraction = null, string Caption = "", string SecondaryValue = "", string SecondaryUnit = "");
+
+/// <summary>What the Now Playing strip on the Docked HUD shows while YouTube Music is playing.</summary>
+internal sealed record StatsMusic(string Title, string Artist, string? ArtUrl, bool Playing);
 
 /// <summary>What the badges at the stats screen's top right show.</summary>
 /// <param name="Battery">The charge, 0 to 100, or null with no battery.</param>
@@ -22,8 +29,13 @@ internal sealed record StatTile(string Label, string Value, string Unit, StatTon
 /// <param name="BatteryCare">Whether charging stops at 80%.</param>
 /// <param name="WifiQuality">0 to 100 when connected, 0 when not, null with no Wi-Fi adapter.</param>
 /// <param name="WifiName">The network's name, or null when not connected.</param>
+/// <param name="MemoryUsedGb">System RAM in use, in gigabytes.</param>
+/// <param name="MemoryTotalGb">Total usable system RAM, in gigabytes.</param>
+/// <param name="PowerMode">TDP Engine's active mode ("auto" or "manual"), or null when unknown.</param>
+/// <param name="EngineRunning">Whether TDP Engine is actively managing power.</param>
 internal sealed record StatsHeader(int? Battery = null, bool Charging = false, bool BatteryCare = false,
-    int? WifiQuality = null, string? WifiName = null)
+    int? WifiQuality = null, string? WifiName = null, double? MemoryUsedGb = null, double? MemoryTotalGb = null,
+    string? PowerMode = null, bool EngineRunning = false)
 {
     /// <summary>Wi-Fi quality as 0 to 4 bars, as the library's top bar counts them.</summary>
     public int WifiBars => new SystemStatus(null, false, WifiQuality).WifiBars;
@@ -36,6 +48,21 @@ internal sealed record StatsHeader(int? Battery = null, bool Charging = false, b
 
     /// <summary>The charge has run low, which only matters while it is not charging.</summary>
     public bool BatteryLow => !Charging && Battery is < ScreenStatsLayout.LowBattery;
+
+    /// <summary>Battery Care is on and holding the charge at 80% or above on mains power.</summary>
+    public bool BatteryCareActive => BatteryCare && Charging && Battery is >= 80;
+
+    /// <summary>RAM usage formatted for the header pill, or empty when unknown.</summary>
+    public string MemoryText => MemoryUsedGb is { } used && MemoryTotalGb is { } total and > 0
+        ? string.Format(CultureInfo.InvariantCulture, "{0:0.0} / {1:0} GB", used, Math.Round(total))
+        : string.Empty;
+
+    /// <summary>Active TDP Engine mode formatted for the header pill, or empty when unknown.</summary>
+    public string ModeText => string.Equals(PowerMode, AutoTdpProtocol.AutoModeName, StringComparison.OrdinalIgnoreCase)
+        ? "AUTO TDP"
+        : string.Equals(PowerMode, AutoTdpProtocol.ManualMode, StringComparison.OrdinalIgnoreCase)
+            ? "MANUAL"
+            : string.Empty;
 }
 
 /// <summary>A rectangle of the Windows desktop, in pixels.</summary>
@@ -65,11 +92,9 @@ internal static class ScreenStatsLayout
     /// <summary>The charge below which the battery's badge turns red.</summary>
     public const int LowBattery = 20;
 
-    // What each line under a value is measured against. The Ally's highest power limit is 30 W, it slows itself
-    // at 95 °C, and its processor reaches about 5 GHz.
+    // What each line under a value is measured against. The Ally's highest power limit is 30 W and it slows itself at 95 °C.
     private const double MostWatts = 30;
     private const double MostDegrees = 95;
-    private const double MostGhz = 5;
 
     // Shown for a reading that is not known.
     private const string Unknown = "–";
@@ -81,23 +106,22 @@ internal static class ScreenStatsLayout
     private static readonly CultureInfo Numbers = CultureInfo.InvariantCulture;
 
     /// <summary>
-    /// The six tiles, in order: frame rate, power, temperature, processor use, processor clock and graphics use.
-    /// No battery: that is a badge in the header. They are always all there, so nothing moves about; a reading
-    /// not known shows a dash, and has no line under it.
+    /// The six tiles, in order: frame rate, power (with mode), temperature, processor (use + clock),
+    /// graphics (use + VRAM) and RAM. They are always all there, so nothing moves about; a reading not known
+    /// shows a dash, and has no line under it.
     /// </summary>
     /// <param name="targetFps">The frame rate TDP Engine aims for, or 0 for none.</param>
-    public static IReadOnlyList<StatTile> Tiles(OverlayReading reading, int targetFps = 0) =>
+    /// <param name="powerMode">TDP Engine's active mode ("auto" or "manual"), or null when unknown.</param>
+    public static IReadOnlyList<StatTile> Tiles(OverlayReading reading, int targetFps = 0, string? powerMode = null) =>
     [
         Fps(reading.Fps, targetFps),
-        Power(reading),
+        Power(reading, powerMode),
         new("TEMP", reading.Temperature is { } degrees ? degrees.ToString(Numbers) : Unknown,
             reading.Temperature is null ? string.Empty : "°C", TemperatureTone(reading.Temperature),
             Part(reading.Temperature, MostDegrees)),
-        Percent("CPU", reading.Cpu),
-        reading.CpuGhz is { } ghz
-            ? new("CPU CLOCK", ghz.ToString("0.0", Numbers), "GHz", Fraction: Part(ghz, MostGhz))
-            : new("CPU CLOCK", Unknown, string.Empty),
-        Percent("GPU", reading.Gpu)
+        Cpu(reading),
+        Gpu(reading),
+        Ram(reading)
     ];
 
     /// <summary>
@@ -121,27 +145,145 @@ internal static class ScreenStatsLayout
         _ => StatTone.Normal
     };
 
+    private static readonly string[] PhotoExtensions = [".jpg", ".jpeg", ".png", ".bmp", ".webp"];
+
+    /// <summary>Whether a file path has a supported background photo extension.</summary>
+    public static bool IsPhotoFile(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var ext = Path.GetExtension(path);
+        return PhotoExtensions.Any(e => string.Equals(e, ext, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Picks a photo from a slideshow list, wrapping around cleanly.</summary>
+    public static string? PickSlide(IReadOnlyList<string> files, int index) =>
+        files.Count == 0 ? null : files[((index % files.Count) + files.Count) % files.Count];
+
+    /// <summary>
+    /// Whether a background photo combined with its dimming scrim still reads as light, so headings can switch
+    /// to dark ink for contrast.
+    /// </summary>
+    public static bool IsLightBackground(double photoLuminance, int dimPercent) =>
+        Math.Clamp(photoLuminance, 0, 1) * (1.0 - Math.Clamp(dimPercent, 0, 90) / 100.0) >= 0.52;
+
+    /// <summary>
+    /// Samples average relative luminance (0 = black, 1 = white) from a BGRA32 pixel buffer, optionally
+    /// restricted to the top <paramref name="maxFractionY"/> fraction of the image.
+    /// </summary>
+    public static double AverageLuminance(ReadOnlySpan<byte> bgraPixels, int width, int height, int stride, double maxFractionY = 1.0)
+    {
+        if (width <= 0 || height <= 0 || stride < width * 4)
+        {
+            return 0;
+        }
+
+        var maxY = Math.Max(1, (int)Math.Round(height * Math.Clamp(maxFractionY, 0.01, 1.0)));
+        double sum = 0;
+        long count = 0;
+        for (var y = 0; y < maxY; y += 4)
+        {
+            var rowOffset = y * stride;
+            for (var x = 0; x < width; x += 4)
+            {
+                var i = rowOffset + x * 4;
+                if (i + 2 >= bgraPixels.Length)
+                {
+                    break;
+                }
+
+                var b = bgraPixels[i];
+                var g = bgraPixels[i + 1];
+                var r = bgraPixels[i + 2];
+                sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+                count++;
+            }
+        }
+
+        return count > 0 ? sum / count : 0;
+    }
+
     /// <summary>
     /// The limit TDP Engine holds, as TDP. On Auto it holds none, and the firmware does not say the limit it
     /// uses, so the power drawn now is shown instead, named POWER so it is not taken for a limit.
     /// </summary>
-    private static StatTile Power(OverlayReading reading) => reading switch
+    private static StatTile Power(OverlayReading reading, string? powerMode)
     {
-        { Watts: { } watts } => new("TDP", watts.ToString(Numbers), "W", Fraction: Part(watts, MostWatts)),
-        { PowerDrawn: { } drawn } => new("POWER", Math.Round(drawn).ToString(Numbers), "W", Fraction: Part(drawn, MostWatts)),
-        _ => new("TDP", Unknown, string.Empty)
-    };
+        var modeLabel = string.Equals(powerMode, AutoTdpProtocol.AutoModeName, StringComparison.OrdinalIgnoreCase)
+            ? "AUTO TDP"
+            : string.Equals(powerMode, AutoTdpProtocol.ManualMode, StringComparison.OrdinalIgnoreCase)
+                ? "MANUAL"
+                : string.Empty;
+
+        static string CombineCaption(string mode, bool boost) => (mode, boost) switch
+        {
+            ({ Length: > 0 }, true) => $"{mode} · BOOST",
+            ({ Length: > 0 }, false) => mode,
+            (_, true) => "BOOST",
+            _ => string.Empty
+        };
+
+        return reading switch
+        {
+            { Watts: { } watts } => new("TDP", watts.ToString(Numbers), "W", Fraction: Part(watts, MostWatts),
+                Caption: CombineCaption(modeLabel, watts > MostWatts)),
+            { PowerDrawn: { } drawn } => new("POWER", Math.Round(drawn).ToString(Numbers), "W", Fraction: Part(drawn, MostWatts),
+                Caption: CombineCaption(modeLabel, drawn > MostWatts)),
+            _ => new("TDP", Unknown, string.Empty, Caption: modeLabel)
+        };
+    }
+
+    private static StatTile Cpu(OverlayReading reading)
+    {
+        var secondaryValue = reading.CpuGhz is { } ghz ? ghz.ToString("0.0", Numbers) : string.Empty;
+        var secondaryUnit = reading.CpuGhz is null ? string.Empty : "GHz";
+        return reading.Cpu is { } percent
+            ? new("CPU", Math.Clamp(Math.Round(percent), 0, 100).ToString(Numbers), "%",
+                Fraction: Part(percent, 100), SecondaryValue: secondaryValue, SecondaryUnit: secondaryUnit)
+            : new("CPU", Unknown, string.Empty, SecondaryValue: secondaryValue, SecondaryUnit: secondaryUnit);
+    }
+
+    private static StatTile Gpu(OverlayReading reading)
+    {
+        var caption = reading.GpuMemoryUsedGb is { } used
+            ? reading.GpuMemoryTotalGb is { } total and > 0
+                ? $"VRAM {used.ToString("0.0", Numbers)} / {Math.Round(total).ToString(Numbers)} GB"
+                : $"VRAM {used.ToString("0.0", Numbers)} GB"
+            : string.Empty;
+        return reading.Gpu is { } percent
+            ? new("GPU", Math.Clamp(Math.Round(percent), 0, 100).ToString(Numbers), "%", Fraction: Part(percent, 100), Caption: caption)
+            : new("GPU", Unknown, string.Empty, Caption: caption);
+    }
+
+    private static StatTile Ram(OverlayReading reading)
+    {
+        var caption = reading.MemoryTotalGb is { } total and > 0
+            ? $"OF {Math.Round(total).ToString(Numbers)} GB"
+            : string.Empty;
+        return reading.MemoryUsedGb is { } used
+            ? new("RAM", used.ToString("0.0", Numbers), "GB",
+                Fraction: reading.MemoryTotalGb is { } t and > 0 ? Part(used, t) : null, Caption: caption)
+            : new("RAM", Unknown, string.Empty, Caption: caption);
+    }
 
     /// <summary>
     /// The frame rate. With a frame rate aimed for, the tile names it and its line fills as the game nears it;
-    /// with none there is nothing to measure against, so no line.
+    /// with none there is nothing to measure against, so no line. Turns amber when noticeably below target.
     /// </summary>
     private static StatTile Fps(double? fps, int targetFps)
     {
         var caption = targetFps > 0 ? "TARGET " + targetFps.ToString(Numbers) : string.Empty;
-        return fps is { } frames
-            ? new("FPS", Math.Round(frames).ToString(Numbers), string.Empty, Fraction: targetFps > 0 ? Part(frames, targetFps) : null, Caption: caption)
-            : new("FPS", Unknown, string.Empty, Caption: caption);
+        if (fps is not { } frames)
+        {
+            return new("FPS", Unknown, string.Empty, Caption: caption);
+        }
+
+        var tone = targetFps > 0 && frames >= 5 && frames < targetFps * 0.85 ? StatTone.Warm : StatTone.Normal;
+        return new("FPS", Math.Round(frames).ToString(Numbers), string.Empty, Tone: tone,
+            Fraction: targetFps > 0 ? Part(frames, targetFps) : null, Caption: caption);
     }
 
     /// <summary>A reading as a part of the most it can be, 0 to 1, or null when it is not known.</summary>
@@ -228,8 +370,4 @@ internal static class ScreenStatsLayout
     /// <summary>The main monitor: the one at the desktop's corner, or else the first.</summary>
     public static ScreenRect MainMonitor(IReadOnlyList<ScreenRect> monitors) =>
         monitors.FirstOrDefault(m => m is { X: 0, Y: 0 }, monitors[0]);
-
-    private static StatTile Percent(string label, double? value) => value is { } percent
-        ? new StatTile(label, Math.Clamp(Math.Round(percent), 0, 100).ToString(Numbers), "%", Fraction: Part(percent, 100))
-        : new StatTile(label, Unknown, string.Empty);
 }

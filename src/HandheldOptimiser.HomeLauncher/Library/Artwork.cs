@@ -22,6 +22,7 @@ internal static class Artwork
 {
     private const string ApiBase = "https://www.steamgriddb.com/api/v2/";
     private const string ArtFilter = "?types=static&mimes=image/jpeg,image/png&nsfw=false&humor=false";
+    private const string AnimatedHeroFilter = "?types=animated&mimes=image/webp,image/png&nsfw=false&humor=false&epilepsy=false";
 
     // Tiles are two wide by three tall. 600x900 is that shape and what most games have; the others are
     // the portrait sizes SteamGridDB also takes, asked for only when a game has nothing at 600x900.
@@ -140,8 +141,10 @@ internal static class Artwork
             }
 
             File.Delete(CachePath(game));
+            File.Delete(AnimatedCachePath(game));
             File.Delete(PreviewPath(game));
             File.Delete(NotFoundPath(game));
+            File.Delete(NoAnimatedPath(game));
 
             // The cover was found under the same title, so it is as wrong as the background was.
             File.Delete(CoverCachePath(game));
@@ -151,8 +154,9 @@ internal static class Artwork
             File.Delete(CapsuleCachePath(game));
             File.Delete(NoCapsulePath(game));
 
-            // The store's details are looked up by the same title.
+            // The store's details and trailers are looked up by the same title.
             StoreDetails.Forget(game);
+            Trailers.Forget(game);
             return true;
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
@@ -221,6 +225,59 @@ internal static class Artwork
         {
             // Offline, a rejected key or a full disk: no background this time, and try again next time.
             Program.Log($"Artwork for {game.Key} could not be fetched: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The file holding an animated hero banner for the game, downloading it first if need be, or null
+    /// when none is available. Call it off the UI thread.
+    /// </summary>
+    public static async Task<string?> FindAnimatedAsync(Game game)
+    {
+        var cached = AnimatedCachePath(game);
+        if (File.Exists(cached))
+        {
+            return cached;
+        }
+
+        if (LibrarySettings.ArtworkKey is not { } apiKey || RecentlyNotFound(NoAnimatedPath(game)))
+        {
+            return null;
+        }
+
+        return await Fetches.RunAsync(game.Key + ":anim", () => FetchAnimatedAsync(game, SearchTitle(game), apiKey));
+    }
+
+    private static async Task<string?> FetchAnimatedAsync(Game game, string? corrected, string apiKey)
+    {
+        try
+        {
+            if (await ArtListAsync(game, "heroes", corrected, apiKey) is not { } heroes)
+            {
+                MarkNotFound(NoAnimatedPath(game));
+                return null;
+            }
+
+            using var list = await GetAsync(heroes + AnimatedHeroFilter, apiKey);
+            var path = AnimatedCachePath(game);
+            var result = await SaveFirstAnimatedAsync(list, path);
+            if (result == Fetched.Saved)
+            {
+                return path;
+            }
+
+            if (WritesMarker(result))
+            {
+                MarkNotFound(NoAnimatedPath(game));
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
+            or IOException or UnauthorizedAccessException)
+        {
+            Program.Log($"Animated artwork for {game.Key} could not be fetched: {ex.Message}");
             return null;
         }
     }
@@ -507,6 +564,25 @@ internal static class Artwork
         return Combine(tries);
     }
 
+    private static async Task<Fetched> SaveFirstAnimatedAsync(JsonDocument? list, string path)
+    {
+        var tries = new List<Fetched>();
+        foreach (var url in AnimatedImageUrls(list).Take(CandidatesToTry))
+        {
+            var (bytes, result) = await DownloadAsync(url);
+            if (bytes is null || !AnimatedBackdrop.IsAnimatedImage(bytes))
+            {
+                tries.Add(bytes is null ? result : Fetched.NotFound);
+                continue;
+            }
+
+            await SaveAsync(bytes, path);
+            return Fetched.Saved;
+        }
+
+        return Combine(tries);
+    }
+
     private static Task SaveAsync(byte[] bytes, string path) => AtomicFile.WriteAllBytesAsync(path, bytes);
 
     /// <returns>The response, or null when SteamGridDB does not know the game.</returns>
@@ -551,18 +627,34 @@ internal static class Artwork
         {
             foreach (var name in new[] { "url", "thumb" })
             {
-                // Only ever download from SteamGridDB itself, whatever the response says.
-                if (art.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-                    && Uri.TryCreate(value.GetString(), UriKind.Absolute, out var url)
-                    && url.Scheme == Uri.UriSchemeHttps
-                    && (url.Host.Equals("steamgriddb.com", StringComparison.OrdinalIgnoreCase)
-                        || url.Host.EndsWith(".steamgriddb.com", StringComparison.OrdinalIgnoreCase)))
+                if (TrySteamGridDbUri(art, name) is { } url)
                 {
                     yield return url;
                 }
             }
         }
     }
+
+    /// <summary>Full-size animated hero URLs only; thumbs are static previews.</summary>
+    internal static IEnumerable<Uri> AnimatedImageUrls(JsonDocument? list)
+    {
+        foreach (var art in Data(list))
+        {
+            if (TrySteamGridDbUri(art, "url") is { } url)
+            {
+                yield return url;
+            }
+        }
+    }
+
+    private static Uri? TrySteamGridDbUri(JsonElement art, string property) =>
+        art.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+        && Uri.TryCreate(value.GetString(), UriKind.Absolute, out var url)
+        && url.Scheme == Uri.UriSchemeHttps
+        && (url.Host.Equals("steamgriddb.com", StringComparison.OrdinalIgnoreCase)
+            || url.Host.EndsWith(".steamgriddb.com", StringComparison.OrdinalIgnoreCase))
+            ? url
+            : null;
 
     private static IEnumerable<JsonElement> Data(JsonDocument? document) =>
         document is not null && document.RootElement.ValueKind == JsonValueKind.Object
@@ -642,10 +734,14 @@ internal static class Artwork
 
     private static string CachePath(Game game) => Path.Combine(CacheDir, FileName(game) + ".hero");
 
+    private static string AnimatedCachePath(Game game) => Path.Combine(CacheDir, FileName(game) + ".hero.anim");
+
     // What 0.6.0 to 0.6.2 saved: SteamGridDB's small preview, replaced by the full artwork when it is fetched.
     private static string PreviewPath(Game game) => Path.Combine(CacheDir, FileName(game) + ".img");
 
     private static string NotFoundPath(Game game) => Path.Combine(CacheDir, FileName(game) + ".none");
+
+    private static string NoAnimatedPath(Game game) => Path.Combine(CacheDir, FileName(game) + ".noanim");
 
     private static string CoverCachePath(Game game) => Path.Combine(CacheDir, FileName(game) + ".cover");
 

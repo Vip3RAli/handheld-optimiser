@@ -32,9 +32,10 @@ internal static unsafe class RadeonSettings
     private const int GpuListAt = 11;
     private const int DisplayListAt = 11;
 
-    // IADLXDisplayServices: GetDisplays, GetFreeSync.
+    // IADLXDisplayServices: GetDisplays, GetFreeSync, GetVariBright.
     private const int DisplayServicesGetDisplays = 4;
     private const int DisplayServicesGetFreeSync = 9;
+    private const int DisplayServicesGetVariBright = 19;
 
     // IADLX3DSettingsServices. Anti-Lag, Chill and Image Sharpening are asked for per graphics card.
     private const int ServicesGetAntiLag = 3;
@@ -139,7 +140,7 @@ internal static unsafe class RadeonSettings
 
                 if (includeFreeSync)
                 {
-                    state = FreeSync(state, system, change, out keepLoaded);
+                    state = DisplaySettings(state, system, change, out keepLoaded);
                 }
 
                 return state;
@@ -304,7 +305,7 @@ internal static unsafe class RadeonSettings
         }
     }
 
-    private static RadeonState FreeSync(RadeonState state, nint system, Change? change, out bool touchedDisplays)
+    private static RadeonState DisplaySettings(RadeonState state, nint system, Change? change, out bool touchedDisplays)
     {
         touchedDisplays = false;
         var displayServices = Get(system, SystemGetDisplaysServices);
@@ -326,8 +327,10 @@ internal static unsafe class RadeonSettings
             {
                 var begin = ((delegate* unmanaged<nint, uint>)Table(displays)[ListBegin])(displays);
                 var end = ((delegate* unmanaged<nint, uint>)Table(displays)[ListEnd])(displays);
-                var anySupported = false;
-                var anyEnabled = false;
+                var anyFreeSyncSupported = false;
+                var anyFreeSyncEnabled = false;
+                var anyVariBrightSupported = false;
+                var anyVariBrightEnabled = false;
 
                 for (var i = begin; i < end; i++)
                 {
@@ -340,23 +343,39 @@ internal static unsafe class RadeonSettings
                     try
                     {
                         var fs = Get(displayServices, DisplayServicesGetFreeSync, display);
-                        if (!Supported(fs))
+                        if (Supported(fs))
                         {
-                            continue;
-                        }
-
-                        try
-                        {
-                            anySupported = true;
-                            SetSwitch(fs, PlainSetEnabled, change, RadeonState.FreeSyncName);
-                            if (Enabled(fs) == true)
+                            try
                             {
-                                anyEnabled = true;
+                                anyFreeSyncSupported = true;
+                                SetSwitch(fs, PlainSetEnabled, change, RadeonState.FreeSyncName);
+                                if (Enabled(fs) == true)
+                                {
+                                    anyFreeSyncEnabled = true;
+                                }
+                            }
+                            finally
+                            {
+                                Release(fs);
                             }
                         }
-                        finally
+
+                        var vb = Get(displayServices, DisplayServicesGetVariBright, display);
+                        if (Supported(vb))
                         {
-                            Release(fs);
+                            try
+                            {
+                                anyVariBrightSupported = true;
+                                SetSwitch(vb, PlainSetEnabled, change, RadeonState.VariBrightName);
+                                if (Enabled(vb) == true)
+                                {
+                                    anyVariBrightEnabled = true;
+                                }
+                            }
+                            finally
+                            {
+                                Release(vb);
+                            }
                         }
                     }
                     finally
@@ -365,7 +384,17 @@ internal static unsafe class RadeonSettings
                     }
                 }
 
-                return anySupported ? state with { FreeSync = anyEnabled } : state;
+                if (anyFreeSyncSupported)
+                {
+                    state = state with { FreeSync = anyFreeSyncEnabled };
+                }
+
+                if (anyVariBrightSupported)
+                {
+                    state = state with { VariBright = anyVariBrightEnabled };
+                }
+
+                return state;
             }
             finally
             {

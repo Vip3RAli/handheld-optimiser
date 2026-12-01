@@ -88,7 +88,12 @@ internal sealed class MenuPresenter
         // Both the Old School side column and the Grid/Row box footer say what the row in focus does.
         view.MenuBox.GotKeyboardFocus += (_, e) =>
         {
-            var about = e.NewFocus is Button row ? MenuRow.GetAbout(row) : null;
+            var about = e.NewFocus switch
+            {
+                Button row => MenuRow.GetAbout(row),
+                ListBoxItem { DataContext: AchievementRowModel achievement } => achievement.FullAbout,
+                _ => null
+            };
             view.MenuDetailText.Text = about;
             view.MenuBoxAbout.Text = about;
             view.MenuBoxAbout.Visibility = !_panel && about is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
@@ -105,6 +110,9 @@ internal sealed class MenuPresenter
 
     /// <summary>The list showing: a game's quick actions, one of the settings' lists, the power menu or quick settings. Null when closed.</summary>
     public StackPanel? List { get; private set; }
+
+    /// <summary>Raised when leaving the Achievements browser (to another list or closing the menu) so icons can be freed.</summary>
+    public event Action? LeavingAchievements;
 
     /// <summary>The game the quick actions are for, or null for a menu that is not about a game.</summary>
     public GameTile? Tile { get; private set; }
@@ -172,6 +180,11 @@ internal sealed class MenuPresenter
 
     private void Switch(StackPanel list, string? title, string subtitle)
     {
+        if (ReferenceEquals(List, _view.AchievementsItems) && !ReferenceEquals(list, _view.AchievementsItems))
+        {
+            LeavingAchievements?.Invoke();
+        }
+
         HideLists();
         List = list;
         if (title is not null)
@@ -191,7 +204,7 @@ internal sealed class MenuPresenter
             view.GameItems, view.ProfileItems, view.RecommendedItems, view.SettingsItems, view.LibraryDisplayItems,
             view.GamesAppsItems, view.SleepTweaksItems, view.BackgroundItems, view.DisplayItems, view.AddItems, view.PowerItems,
             view.QuickItems, view.WhilePlayingItems, view.AppsToCloseItems, view.RunningAppsItems, view.MaintenanceItems,
-            view.StartupItems, view.EmulatorItems, view.TvItems, view.OwnedItems, view.DealsItems,
+            view.StartupItems, view.EmulatorItems, view.TvItems, view.DockedHudItems, view.OwnedItems, view.DealsItems,
             view.AccountsItems, view.AchievementsItems, view.SaveSnapshotsItems, view.TagsItems, view.DownloadsItems,
             view.SystemItems, view.ApiKeysItems, view.BackgroundAppsItems, view.PowerCoolingItems, view.StoreAppsItems,
             view.HiddenGamesItems
@@ -221,8 +234,22 @@ internal sealed class MenuPresenter
         _view.MenuScroller.ScrollToVerticalOffset(0);
 
         // Wait for the rows to be laid out before one can take focus.
-        _view.Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
-            () => (focus ?? List?.Children.OfType<Button>().FirstOrDefault(b => b.IsEnabled && b.IsVisible))?.Focus());
+        _view.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (focus is not null)
+            {
+                focus.Focus();
+                return;
+            }
+
+            if (ReferenceEquals(List, _view.AchievementsItems) && _view.AchievementsList.Items.Count > 0)
+            {
+                FocusListIndex(_view.AchievementsList, 0);
+                return;
+            }
+
+            List?.Children.OfType<Button>().FirstOrDefault(b => b.IsEnabled && b.IsVisible)?.Focus();
+        });
     }
 
     public void Close()
@@ -230,6 +257,11 @@ internal sealed class MenuPresenter
         if (List is null)
         {
             return;
+        }
+
+        if (ReferenceEquals(List, _view.AchievementsItems))
+        {
+            LeavingAchievements?.Invoke();
         }
 
         List = null;
@@ -273,35 +305,116 @@ internal sealed class MenuPresenter
             _ => 0
         };
 
-        var items = List?.Children.OfType<Button>().Where(b => b.IsEnabled && b.IsVisible).ToList() ?? [];
+        var items = NavigableItems();
         if (move == 0 || items.Count == 0)
         {
             return;
         }
 
-        var index = Keyboard.FocusedElement is Button focused ? items.IndexOf(focused) : -1;
+        var index = FocusedNavIndex(items);
         var next = index < 0 ? 0 : (index + move + items.Count) % items.Count;
-        items[next].Focus();
+        FocusNavItem(items[next]);
     }
 
     public void PageMove(int direction)
     {
-        var items = List?.Children.OfType<Button>().Where(b => b.IsEnabled && b.IsVisible).ToList() ?? [];
+        var items = NavigableItems();
         if (direction == 0 || items.Count == 0)
         {
             return;
         }
 
-        var index = Keyboard.FocusedElement is Button focused ? items.IndexOf(focused) : 0;
-        items[Math.Clamp(index + (direction * 6), 0, items.Count - 1)].Focus();
+        var index = Math.Max(0, FocusedNavIndex(items));
+        FocusNavItem(items[Math.Clamp(index + (direction * 6), 0, items.Count - 1)]);
     }
 
     public void FocusEdge(bool end)
     {
-        var items = List?.Children.OfType<Button>().Where(b => b.IsEnabled && b.IsVisible).ToList() ?? [];
+        var items = NavigableItems();
         if (items.Count > 0)
         {
-            items[end ? ^1 : 0].Focus();
+            FocusNavItem(items[end ? ^1 : 0]);
+        }
+    }
+
+    private List<object> NavigableItems()
+    {
+        var result = new List<object>();
+        if (List is not { } list)
+        {
+            return result;
+        }
+
+        if (ReferenceEquals(list, _view.AchievementsItems))
+        {
+            foreach (var child in list.Children)
+            {
+                if (child is Button { IsEnabled: true, IsVisible: true } btn)
+                {
+                    result.Add(btn);
+                }
+                else if (ReferenceEquals(child, _view.AchievementsList) && _view.AchievementsList.IsVisible)
+                {
+                    for (var i = 0; i < _view.AchievementsList.Items.Count; i++)
+                    {
+                        result.Add(i);
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        foreach (var btn in list.Children.OfType<Button>().Where(b => b.IsEnabled && b.IsVisible))
+        {
+            result.Add(btn);
+        }
+
+        return result;
+    }
+
+    private int FocusedNavIndex(List<object> items)
+    {
+        if (Keyboard.FocusedElement is Button focused)
+        {
+            return items.IndexOf(focused);
+        }
+
+        if (Keyboard.FocusedElement is ListBoxItem lbi
+            && ReferenceEquals(List, _view.AchievementsItems)
+            && _view.AchievementsList.ItemContainerGenerator.IndexFromContainer(lbi) is >= 0 and var idx)
+        {
+            return items.IndexOf(idx);
+        }
+
+        return -1;
+    }
+
+    private void FocusNavItem(object item)
+    {
+        if (item is Button btn)
+        {
+            btn.Focus();
+        }
+        else if (item is int index)
+        {
+            FocusListIndex(_view.AchievementsList, index);
+        }
+    }
+
+    private static void FocusListIndex(ListBox listBox, int index)
+    {
+        if (index < 0 || index >= listBox.Items.Count)
+        {
+            return;
+        }
+
+        listBox.SelectedIndex = index;
+        listBox.ScrollIntoView(listBox.Items[index]);
+        listBox.UpdateLayout();
+        if (listBox.ItemContainerGenerator.ContainerFromIndex(index) is ListBoxItem container)
+        {
+            container.Focus();
         }
     }
 
@@ -458,6 +571,7 @@ internal sealed class MenuPresenter
         box.BorderThickness = default;
         box.Background = MenuBack;
         box.Resources.Remove("MenuRowTemplate");
+        box.Resources.Remove("AchievementFocusBorder");
         TextElement.SetForeground(box, MenuText);
         view.MenuTitle.FontSize = MenuTitleSize;
         view.MenuStore.Margin = MenuStoreMargin;
@@ -482,6 +596,7 @@ internal sealed class MenuPresenter
         box.BorderThickness = new Thickness(1);
         box.Background = (Brush)view.FindResource("MenuPanelBack");
         box.Resources["MenuRowTemplate"] = view.FindResource("MenuPanelRowTemplate");
+        box.Resources["AchievementFocusBorder"] = view.FindResource("MenuPanelRing");
         TextElement.SetForeground(box, MenuText);
         view.MenuTitle.FontSize = MenuTitleSize;
         view.MenuStore.Margin = MenuStoreMargin;

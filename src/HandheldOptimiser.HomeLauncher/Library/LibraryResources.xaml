@@ -12,6 +12,7 @@
     <!-- A row of the menu over the dimmed library, and the row in focus. -->
     <SolidColorBrush x:Key="MenuRowBrush" Color="#222630" />
     <SolidColorBrush x:Key="MenuRowFocusBrush" Color="#2C3240" />
+    <SolidColorBrush x:Key="AchievementFocusBorder" Color="#F2F3F5" />
 
     <!-- How much room a row of the menu over the dimmed library takes. -->
     <Thickness x:Key="MenuRowPadding">16,10</Thickness>
@@ -1049,6 +1050,87 @@
             </Trigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
+
+    <!-- One achievement row in the virtualised Achievements ListBox. -->
+    <Style x:Key="AchievementListItemStyle" TargetType="ListBoxItem">
+        <Setter Property="Foreground" Value="#F2F3F5" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Row" CornerRadius="8" Padding="10,8" Margin="0,0,0,6"
+                            Background="{DynamicResource MenuRowBrush}" BorderThickness="2" BorderBrush="Transparent">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="48" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Width="48" Height="48" VerticalAlignment="Center">
+                                <Border CornerRadius="6" Background="#24FFFFFF" ClipToBounds="True">
+                                    <Grid>
+                                        <TextBlock x:Name="FallbackGlyph" Text="&#xE8E1;"
+                                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20"
+                                                   Foreground="#F5C542" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Visibility="{Binding ShowFallback, Converter={StaticResource BoolToVis}}" />
+                                        <Image Source="{Binding Icon}" Stretch="UniformToFill" Opacity="{Binding IconOpacity}"
+                                               RenderOptions.BitmapScalingMode="Linear" />
+                                    </Grid>
+                                </Border>
+                                <Border Width="18" Height="18" CornerRadius="9" Background="#CC101216"
+                                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="2"
+                                        Visibility="{Binding ShowLockBadge, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="&#xE72E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9.5"
+                                               Foreground="#F2F3F5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </Grid>
+                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="TitleText" Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                                    Visibility="{Binding HasGamerscore, Converter={StaticResource BoolToVis}}">
+                                            <Border Width="14" Height="14" CornerRadius="7" Background="#F5C542" VerticalAlignment="Center">
+                                                <TextBlock Text="G" FontSize="9" FontWeight="Bold" Foreground="#14181F"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <TextBlock Text="{Binding GamerscoreText}" Margin="4,0,0,0" FontSize="12"
+                                                       FontWeight="SemiBold" Foreground="#F5C542" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="StatusText" Text="{Binding StatusText}" Margin="6,0,0,0"
+                                                   FontSize="12" Foreground="#8AF2A2" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding Description}" Margin="0,2,0,0" FontSize="12.5" Opacity="0.72"
+                                           TextWrapping="Wrap" MaxHeight="38" TextTrimming="CharacterEllipsis"
+                                           Visibility="{Binding HasDescription, Converter={StaticResource BoolToVis}}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Unlocked}" Value="False">
+                            <Setter TargetName="FallbackGlyph" Property="Text" Value="&#xE72E;" />
+                            <Setter TargetName="FallbackGlyph" Property="Foreground" Value="#88F2F3F5" />
+                            <Setter TargetName="TitleText" Property="Opacity" Value="0.72" />
+                            <Setter TargetName="StatusText" Property="Foreground" Value="#99F2F3F5" />
+                        </DataTrigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource MenuRowFocusBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource MenuRowFocusBrush}" />
+                            <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AchievementFocusBorder}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
     <!-- A round glyph button in the top bar. Only the ones the d-pad can reach are focusable. -->
     <Style x:Key="IconButton" TargetType="Button">

@@ -16,6 +16,8 @@ namespace HandheldOptimiser.HomeLauncher.Library;
 /// <param name="CpuGhz">The processor's clock now, in GHz, as Task Manager's speed figure.</param>
 /// <param name="PowerDrawn">The power the processor and graphics draw now, in watts, from Windows' energy meter.</param>
 /// <param name="BatteryMinutes">Estimated minutes of battery playtime remaining while discharging, or null.</param>
+/// <param name="GpuMemoryUsedGb">Dedicated GPU memory in use, in GB.</param>
+/// <param name="GpuMemoryTotalGb">Total dedicated GPU memory configured, in GB.</param>
 internal sealed record OverlayReading(
     double? Fps = null,
     int? Watts = null,
@@ -28,7 +30,9 @@ internal sealed record OverlayReading(
     bool Charging = false,
     double? CpuGhz = null,
     double? PowerDrawn = null,
-    int? BatteryMinutes = null);
+    int? BatteryMinutes = null,
+    double? GpuMemoryUsedGb = null,
+    double? GpuMemoryTotalGb = null);
 
 /// <summary>One row of the overlay: a short name and its value.</summary>
 internal sealed record OverlayLine(string Label, string Value);

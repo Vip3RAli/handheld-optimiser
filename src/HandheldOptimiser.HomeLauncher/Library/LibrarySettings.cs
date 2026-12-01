@@ -10,6 +10,8 @@ internal enum BackgroundKind
 {
     Colours,
     Artwork,
+    AnimatedArtwork,
+    Trailer,
     Green,
     Plain
 }
@@ -92,6 +94,14 @@ internal enum WindowsGameMode
     Always
 }
 
+/// <summary>What is behind the Docked HUD tiles on the Ally's own screen while docked.</summary>
+internal enum DockedHudBackgroundKind
+{
+    Black,
+    Photo,
+    Slideshow
+}
+
 /// <summary>
 /// The library's own preferences, changed from its settings menu. They live in the per-user key the main
 /// app writes the home app choice to.
@@ -111,6 +121,9 @@ internal static class LibrarySettings
     private const string GameModeValue = "GameMode";
     private const string WindowsGameModeValue = "WindowsGameMode";
     private const string StopAmdRecordingValue = "StopAmdRecording";
+    private const string PurgeStandbyMemoryValue = "PurgeStandbyMemory";
+    private const string BoostGamePriorityValue = "BoostGamePriority";
+    private const string AutoTdpChillCapValue = "AutoTdpChillCap";
     private const string ReopenValue = "ReopenClosedApps";
     private const string StoreClosingValue = "CloseStoreApps";
     private const string LayoutValue = "Layout";
@@ -138,15 +151,30 @@ internal static class LibrarySettings
     private const string AutoTdpWattsValue = "AutoTdpMaxWatts";
     private const string FanCurveValue = "FanCurve";
     private const string SaveGuardValue = "SaveGuard";
+    private const string DockedHudBackgroundValue = "DockedHudBackground";
+    private const string DockedHudPhotoPathValue = "DockedHudPhotoPath";
+    private const string DockedHudFolderPathValue = "DockedHudFolderPath";
+    private const string DockedHudSlideSecondsValue = "DockedHudSlideSeconds";
+    private const string DockedHudDimValue = "DockedHudDim";
+    private const string DockedHudBlurValue = "DockedHudBlur";
+    private const string DockedHudNowPlayingValue = "DockedHudNowPlaying";
 
     /// <summary>The sizes a TV or monitor can show the library at, as percentages. 0 fits it to the screen.</summary>
     public static readonly int[] DockedSizes = [0, 100, 125, 150, 175, 200];
+
+    /// <summary>How often the Docked HUD slideshow advances to the next photo, in seconds.</summary>
+    public static readonly int[] DockedHudSlideIntervals = [30, 60, 180, 300];
+
+    /// <summary>How much the Docked HUD background photo is dimmed for readability, as a percentage.</summary>
+    public static readonly int[] DockedHudDimLevels = [0, 20, 35, 50, 65, 80];
 
     public static BackgroundKind Background
     {
         get => Read(BackgroundValue)?.ToLowerInvariant() switch
         {
             "artwork" => BackgroundKind.Artwork,
+            "animated" => BackgroundKind.AnimatedArtwork,
+            "trailer" => BackgroundKind.Trailer,
             "green" => BackgroundKind.Green,
             "none" => BackgroundKind.Plain,
             _ => BackgroundKind.Colours
@@ -154,6 +182,8 @@ internal static class LibrarySettings
         set => Write(BackgroundValue, value switch
         {
             BackgroundKind.Artwork => "artwork",
+            BackgroundKind.AnimatedArtwork => "animated",
+            BackgroundKind.Trailer => "trailer",
             BackgroundKind.Green => "green",
             BackgroundKind.Plain => "none",
             _ => "gradient"
@@ -247,6 +277,27 @@ internal static class LibrarySettings
     {
         get => ReadSwitch(StopAmdRecordingValue, on: false);
         set => WriteSwitch(StopAmdRecordingValue, value);
+    }
+
+    /// <summary>Clear Windows' standby memory cache when launching a game. On by default.</summary>
+    public static bool PurgeStandbyMemory
+    {
+        get => ReadSwitch(PurgeStandbyMemoryValue, on: true);
+        set => WriteSwitch(PurgeStandbyMemoryValue, value);
+    }
+
+    /// <summary>Raise the running game's CPU priority and block Efficiency Mode. On by default.</summary>
+    public static bool BoostGamePriority
+    {
+        get => ReadSwitch(BoostGamePriorityValue, on: true);
+        set => WriteSwitch(BoostGamePriorityValue, value);
+    }
+
+    /// <summary>Automatically pair Radeon Chill's FPS cap with TDP Engine's target FPS. Off by default.</summary>
+    public static bool AutoTdpChillCap
+    {
+        get => ReadSwitch(AutoTdpChillCapValue, on: false);
+        set => WriteSwitch(AutoTdpChillCapValue, value);
     }
 
     /// <summary>Start the programs closed for a game again once it has closed.</summary>
@@ -486,6 +537,65 @@ internal static class LibrarySettings
     {
         get => ReadSwitch(SaveGuardValue);
         set => WriteSwitch(SaveGuardValue, value);
+    }
+
+    /// <summary>What is behind the Docked HUD: plain black, a chosen photo, or a folder slideshow.</summary>
+    public static DockedHudBackgroundKind DockedHudBackground
+    {
+        get => Read(DockedHudBackgroundValue)?.ToLowerInvariant() switch
+        {
+            "photo" => DockedHudBackgroundKind.Photo,
+            "slideshow" => DockedHudBackgroundKind.Slideshow,
+            _ => DockedHudBackgroundKind.Black
+        };
+        set => Write(DockedHudBackgroundValue, value switch
+        {
+            DockedHudBackgroundKind.Photo => "photo",
+            DockedHudBackgroundKind.Slideshow => "slideshow",
+            _ => "black"
+        });
+    }
+
+    /// <summary>The single photo chosen for the Docked HUD background, or null when none is set.</summary>
+    public static string? DockedHudPhotoPath
+    {
+        get => Read(DockedHudPhotoPathValue)?.Trim() is { Length: > 0 } path ? path : null;
+        set => Write(DockedHudPhotoPathValue, string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+    }
+
+    /// <summary>The folder of photos chosen for the Docked HUD slideshow, or null when none is set.</summary>
+    public static string? DockedHudFolderPath
+    {
+        get => Read(DockedHudFolderPathValue)?.Trim() is { Length: > 0 } path ? path : null;
+        set => Write(DockedHudFolderPathValue, string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+    }
+
+    /// <summary>How often the Docked HUD slideshow advances, in seconds.</summary>
+    public static int DockedHudSlideSeconds
+    {
+        get => ReadChoice(DockedHudSlideSecondsValue, DockedHudSlideIntervals, 60);
+        set => Write(DockedHudSlideSecondsValue, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>How much the Docked HUD background photo is dimmed, as a percentage (0 to 80).</summary>
+    public static int DockedHudDim
+    {
+        get => ReadChoice(DockedHudDimValue, DockedHudDimLevels, 50);
+        set => Write(DockedHudDimValue, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Whether to apply a soft blur to the Docked HUD background photo.</summary>
+    public static bool DockedHudBlur
+    {
+        get => ReadSwitch(DockedHudBlurValue, on: false);
+        set => WriteSwitch(DockedHudBlurValue, value);
+    }
+
+    /// <summary>Whether to show the Now Playing YouTube Music strip on the Docked HUD.</summary>
+    public static bool DockedHudNowPlaying
+    {
+        get => ReadSwitch(DockedHudNowPlayingValue, on: true);
+        set => WriteSwitch(DockedHudNowPlayingValue, value);
     }
 
     private static int ReadChoice(string name, int[] choices, int fallback) =>

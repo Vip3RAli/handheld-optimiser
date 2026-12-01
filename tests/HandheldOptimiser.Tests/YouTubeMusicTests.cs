@@ -1,3 +1,5 @@
+using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using HandheldOptimiser.HomeLauncher.Library;
 using HandheldOptimiser.PowerService;
@@ -126,4 +128,42 @@ public class YouTubeMusicTests
 
         Assert.Equal(YouTubeMusic.MostItems, YouTubeMusic.Items($"[{rows}]").Count);
     }
+
+    [Theory]
+    [InlineData(-10, 0)]
+    [InlineData(0, 0)]
+    [InlineData(50, 50)]
+    [InlineData(100, 100)]
+    [InlineData(140, 100)]
+    public void ClampVolume_ClampsBetweenZeroAndHundred(int input, int expected) =>
+        Assert.Equal(expected, MusicPlayerWindow.ClampVolume(input));
+
+    [Fact]
+    public void MusicVolume_ProtocolAndWidgetContractsExist()
+    {
+        Assert.Equal("volume", AutoTdpProtocol.Music.Volume);
+        Assert.Equal("Volume", AutoTdpProtocol.Music.Fields.Volume);
+        Assert.Equal("Muted", AutoTdpProtocol.Music.Fields.Muted);
+
+        var widgetXaml = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.xaml"));
+        Assert.Contains("x:Name=\"MusicMiniPlayer\"", widgetXaml);
+        Assert.Contains("x:Name=\"MusicVolumeSlider\"", widgetXaml);
+        Assert.Contains("x:Name=\"MusicMute\"", widgetXaml);
+        Assert.Contains("x:Name=\"MusicPosition\"", widgetXaml);
+        Assert.Contains("x:Name=\"MusicDuration\"", widgetXaml);
+        Assert.Contains("x:Name=\"MusicItemsHeader\"", widgetXaml);
+        Assert.Contains("x:Name=\"MusicClearList\"", widgetXaml);
+
+        // Mini-player (art, transport, volume) sits outside MusicBody so it stays visible when collapsed.
+        var miniIndex = widgetXaml.IndexOf("x:Name=\"MusicMiniPlayer\"", StringComparison.Ordinal);
+        var bodyIndex = widgetXaml.IndexOf("x:Name=\"MusicBody\"", StringComparison.Ordinal);
+        Assert.True(miniIndex > 0 && miniIndex < bodyIndex);
+
+        var widgetMusicCs = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.Music.cs"));
+        Assert.Contains("if (!_loaded || _placingMusicVolume)", widgetMusicCs);
+        Assert.Contains("MusicMiniPlayer.Visibility == Visibility.Visible", widgetMusicCs);
+    }
+
+    private static string RepoRoot([CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
 }

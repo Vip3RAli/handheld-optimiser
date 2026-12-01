@@ -293,7 +293,11 @@ internal sealed class GameSessionController
 
         // The last game's profile never carries over to the next game.
         RestoreProfileSettings();
-        var profile = GameProfiles.For(tile.Game);
+        var onBattery = Native.IsOnBattery();
+        var isDocked = Displays.IsDocked(new WindowInteropHelper(_window).Handle);
+        var profile = GameProfiles.ForLaunch(tile.Game, onBattery, isDocked);
+        var autoTdpFps = profile.AutoTdpFps ?? LibrarySettings.AutoTdpFps;
+        var (effectiveChill, effectiveChillFps) = EffectiveChillTarget(profile, autoTdpFps, LibrarySettings.AutoTdpChillCap);
         var storeWasOpen = StoreClients.IsRunning(tile.Game.Store);
 
         var error = GameCatalog.Launch(tile.Game, storeArguments);
@@ -307,13 +311,13 @@ internal sealed class GameSessionController
         // The last game's play time is counted up to now. Programs closed for it stay closed for this one.
         StopFollowing();
 
-        if (!profile.IsEmpty)
+        if (!profile.IsEmpty || effectiveChill is not null || effectiveChillFps is not null)
         {
-            ApplyProfile(tile.Game, profile);
+            ApplyProfile(tile.Game, profile, effectiveChill, effectiveChillFps);
         }
 
         StartSession(tile.Game, storeWasOpen, profile.CloseApps ?? LibrarySettings.GameMode,
-            profile.AutoTdpFps ?? LibrarySettings.AutoTdpFps, profile.FanCurve ?? LibrarySettings.FanCurve,
+            autoTdpFps, profile.FanCurve ?? LibrarySettings.FanCurve,
             backedUp, profile.MaxWatts, profile.AutoTdpFps == 0);
     }
 
@@ -365,6 +369,10 @@ internal sealed class GameSessionController
         {
             var stopAmdRecording = LibrarySettings.StopAmdRecording;
             _ = Task.Run(() => WindowsProcessOptimiser.Optimise(stopAmdRecording));
+            if (LibrarySettings.PurgeStandbyMemory)
+            {
+                _ = AutoTdp.PurgeStandbyMemoryAsync();
+            }
         }
 
         if (closeApps)
@@ -615,15 +623,46 @@ internal sealed class GameSessionController
 
     // ===== Per-game profiles =====
 
+    /// <summary>
+    /// Resolves the Radeon Chill override for launch: explicit per-game Chill=off or AntiLag=on wins;
+    /// otherwise an explicit Chill FPS cap, explicit Chill=on, or Auto TDP's Chill pairing applies.
+    /// </summary>
+    public static (bool? Chill, int? ChillFps) EffectiveChillTarget(
+        GameProfile profile, int autoTdpFps, bool autoTdpChillCap)
+    {
+        if (profile.Chill is false || profile.AntiLag is true)
+        {
+            return (profile.Chill, null);
+        }
+
+        if (profile.ChillFps is { } explicitFps)
+        {
+            return (true, explicitFps);
+        }
+
+        if (profile.Chill is true)
+        {
+            return (true, null);
+        }
+
+        if (autoTdpChillCap && autoTdpFps > 0)
+        {
+            return (true, autoTdpFps);
+        }
+
+        return (null, null);
+    }
+
     /// <summary>The settings from before a profiled game started. Only what its profile changed is set.</summary>
     private sealed record SavedSettings(Game Game, DateTime StartedAt, PowerMode? PowerMode, int? RefreshRate, int? Brightness,
         Resolution? Resolution = null, string? CpuBoostMode = null, bool? AcBoostBursts = null, bool? FreeSync = null,
-        bool ControllerModeHeld = false);
+        bool ControllerModeHeld = false, bool? Rsr = null, bool? Afmf = null, bool? AntiLag = null,
+        bool? Chill = null, int? ChillMin = null, int? ChillMax = null, bool? VariBright = null);
 
     private SavedSettings? _saved;
 
     /// <summary>Switches to a game's profile as it starts, keeping what it replaces.</summary>
-    private void ApplyProfile(Game game, GameProfile profile)
+    private void ApplyProfile(Game game, GameProfile profile, bool? effectiveChill = null, int? effectiveChillFps = null)
     {
         PowerMode? savedMode = null;
         if (profile.PowerMode is { } mode && PowerModes.Read() is { } currentMode && currentMode != mode)
@@ -682,9 +721,12 @@ internal sealed class GameSessionController
         }
 
         if (profile.CpuBoostMode is not null || profile.AcBoostBursts is not null
-            || profile.FreeSync is not null || profile.ControllerMode is not null)
+            || profile.FreeSync is not null || profile.ControllerMode is not null
+            || profile.Rsr is not null || profile.Afmf is not null
+            || profile.AntiLag is not null || profile.VariBright is not null
+            || effectiveChill is not null || effectiveChillFps is not null)
         {
-            _ = ApplyProfilePowerServiceAsync(game, profile);
+            _ = ApplyProfilePowerServiceAsync(game, profile, effectiveChill, effectiveChillFps);
         }
 
         Program.Log($"Switched to {game.Key}'s profile");
@@ -710,7 +752,7 @@ internal sealed class GameSessionController
         }
     }
 
-    private async Task ApplyProfilePowerServiceAsync(Game game, GameProfile profile)
+    private async Task ApplyProfilePowerServiceAsync(Game game, GameProfile profile, bool? effectiveChill, int? effectiveChillFps)
     {
         if (await AutoTdp.StatusAsync() is not { } before)
         {
@@ -744,6 +786,84 @@ internal sealed class GameSessionController
             }
         }
 
+        bool? savedVariBright = null;
+        if (profile.VariBright is { } variBright && before.VariBright is { } currentVariBright && currentVariBright != variBright)
+        {
+            if (await AutoTdp.SetVariBrightAsync(variBright) is { Error: null })
+            {
+                savedVariBright = currentVariBright;
+            }
+        }
+
+        bool? savedRsr = null;
+        if (profile.Rsr is { } rsr && before.Rsr is { } currentRsr && currentRsr != rsr)
+        {
+            if (await AutoTdp.SetRadeonAsync(RadeonState.RsrName, rsr) is { Error: null })
+            {
+                savedRsr = currentRsr;
+            }
+        }
+
+        bool? savedAfmf = null;
+        if (profile.Afmf is { } afmf && before.Afmf is { } currentAfmf && currentAfmf != afmf)
+        {
+            if (await AutoTdp.SetRadeonAsync(RadeonState.AfmfName, afmf) is { Error: null })
+            {
+                savedAfmf = currentAfmf;
+            }
+        }
+
+        bool? savedAntiLag = null;
+        bool? savedChill = null;
+        int? savedChillMin = null;
+        int? savedChillMax = null;
+
+        if (profile.AntiLag is { } antiLag && before.AntiLag is { } currentAntiLag && currentAntiLag != antiLag)
+        {
+            if (await AutoTdp.SetRadeonAsync(RadeonState.AntiLagName, antiLag) is { Error: null })
+            {
+                savedAntiLag = currentAntiLag;
+                if (antiLag && before.Chill is true)
+                {
+                    savedChill = true;
+                    savedChillMin = before.ChillMin;
+                    savedChillMax = before.ChillMax;
+                }
+            }
+        }
+
+        if (effectiveChill is { } chill)
+        {
+            if (chill && effectiveChillFps is { } chillFps)
+            {
+                var changedMin = before.ChillMin is { } curMin && curMin != chillFps;
+                var changedMax = before.ChillMax is { } curMax && curMax != chillFps;
+                if (changedMin)
+                {
+                    _ = await AutoTdp.SetRadeonValueAsync(RadeonState.ChillMinName, chillFps);
+                    savedChillMin ??= before.ChillMin;
+                }
+
+                if (changedMax)
+                {
+                    _ = await AutoTdp.SetRadeonValueAsync(RadeonState.ChillMaxName, chillFps);
+                    savedChillMax ??= before.ChillMax;
+                }
+            }
+
+            if (before.Chill is { } currentChill && currentChill != chill)
+            {
+                if (await AutoTdp.SetRadeonAsync(RadeonState.ChillName, chill) is { Error: null })
+                {
+                    savedChill ??= currentChill;
+                    if (chill && before.AntiLag is true)
+                    {
+                        savedAntiLag ??= true;
+                    }
+                }
+            }
+        }
+
         var heldControls = false;
         if (profile.ControllerMode is { } controls && before.Replacing && before.ControllerConnected
             && !string.Equals(before.ControllerMode, controls, StringComparison.OrdinalIgnoreCase))
@@ -754,7 +874,9 @@ internal sealed class GameSessionController
             }
         }
 
-        if (savedBoost is null && savedAcBoost is null && savedFreeSync is null && !heldControls)
+        if (savedBoost is null && savedAcBoost is null && savedFreeSync is null && !heldControls
+            && savedRsr is null && savedAfmf is null && savedAntiLag is null
+            && savedChill is null && savedChillMin is null && savedChillMax is null && savedVariBright is null)
         {
             return;
         }
@@ -766,13 +888,21 @@ internal sealed class GameSessionController
                 CpuBoostMode = savedBoost,
                 AcBoostBursts = savedAcBoost,
                 FreeSync = savedFreeSync,
-                ControllerModeHeld = heldControls
+                ControllerModeHeld = heldControls,
+                Rsr = savedRsr,
+                Afmf = savedAfmf,
+                AntiLag = savedAntiLag,
+                Chill = savedChill,
+                ChillMin = savedChillMin,
+                ChillMax = savedChillMax,
+                VariBright = savedVariBright
             };
         }
         else
         {
             await RestorePowerServiceAsync(new SavedSettings(game, DateTime.UtcNow, null, null, null, null,
-                savedBoost, savedAcBoost, savedFreeSync, heldControls));
+                savedBoost, savedAcBoost, savedFreeSync, heldControls, savedRsr, savedAfmf, savedAntiLag,
+                savedChill, savedChillMin, savedChillMax, savedVariBright));
         }
     }
 
@@ -817,7 +947,11 @@ internal sealed class GameSessionController
 
         Task? serviceRestore = null;
         if (saved.CpuBoostMode is not null || saved.AcBoostBursts is not null
-            || saved.FreeSync is not null || saved.ControllerModeHeld)
+            || saved.FreeSync is not null || saved.ControllerModeHeld
+            || saved.Rsr is not null || saved.Afmf is not null
+            || saved.AntiLag is not null || saved.Chill is not null
+            || saved.ChillMin is not null || saved.ChillMax is not null
+            || saved.VariBright is not null)
         {
             serviceRestore = RestorePowerServiceAsync(saved);
         }
@@ -855,6 +989,52 @@ internal sealed class GameSessionController
         if (saved.FreeSync is { } freeSync)
         {
             _ = await AutoTdp.SetFreeSyncAsync(freeSync);
+        }
+
+        if (saved.VariBright is { } variBright)
+        {
+            _ = await AutoTdp.SetVariBrightAsync(variBright);
+        }
+
+        if (saved.Rsr is { } rsr)
+        {
+            _ = await AutoTdp.SetRadeonAsync(RadeonState.RsrName, rsr);
+        }
+
+        if (saved.Afmf is { } afmf)
+        {
+            _ = await AutoTdp.SetRadeonAsync(RadeonState.AfmfName, afmf);
+        }
+
+        if (saved.ChillMin is { } chillMin)
+        {
+            _ = await AutoTdp.SetRadeonValueAsync(RadeonState.ChillMinName, chillMin);
+        }
+
+        if (saved.ChillMax is { } chillMax)
+        {
+            _ = await AutoTdp.SetRadeonValueAsync(RadeonState.ChillMaxName, chillMax);
+        }
+
+        // Anti-Lag and Chill are mutually exclusive in the driver, so turn off the active one before turning the other back on.
+        if (saved.Chill is false)
+        {
+            _ = await AutoTdp.SetRadeonAsync(RadeonState.ChillName, false);
+        }
+
+        if (saved.AntiLag is false)
+        {
+            _ = await AutoTdp.SetRadeonAsync(RadeonState.AntiLagName, false);
+        }
+
+        if (saved.Chill is true)
+        {
+            _ = await AutoTdp.SetRadeonAsync(RadeonState.ChillName, true);
+        }
+
+        if (saved.AntiLag is true)
+        {
+            _ = await AutoTdp.SetRadeonAsync(RadeonState.AntiLagName, true);
         }
 
         if (saved.ControllerModeHeld)

@@ -508,7 +508,8 @@ internal sealed class OldSchoolPresenter
     {
         UpdateLook();
         var active = _window.IsActive && !DisplayOff;
-        var mode = _layouts.Layout == LibraryLayout.OldSchool && active ? RenderMode.Default : RenderMode.SoftwareOnly;
+        var needsGpu = _layouts.Layout == LibraryLayout.OldSchool || _options.Background == BackgroundKind.Trailer;
+        var mode = needsGpu && active ? RenderMode.Default : RenderMode.SoftwareOnly;
         if (RenderOptions.ProcessRenderMode == mode)
         {
             return;
