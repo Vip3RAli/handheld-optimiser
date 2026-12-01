@@ -169,6 +169,9 @@ internal sealed class TrailerBackdrop : IDisposable
         var curMtPtr = IntPtr.Zero;
         TrailerBackdrop? instance = null;
 
+        // The wrappers below are released before MFShutdown, so the reader and its file are gone by then.
+        var wrappers = new List<object>(4);
+
         try
         {
             if (MFStartup(MfVersion, 0) < 0)
@@ -186,6 +189,7 @@ internal sealed class TrailerBackdrop : IDisposable
             }
 
             var attrs = (IMFAttributes)Marshal.GetObjectForIUnknown(attrsPtr);
+            wrappers.Add(attrs);
             var enableVp = MfSourceReaderEnableVideoProcessing;
             attrs.SetUINT32(ref enableVp, 1);
 
@@ -196,6 +200,7 @@ internal sealed class TrailerBackdrop : IDisposable
             }
 
             var reader = (IMFSourceReader)Marshal.GetObjectForIUnknown(readerPtr);
+            wrappers.Add(reader);
 
             if (MFCreateMediaType(out mtPtr) < 0)
             {
@@ -204,6 +209,7 @@ internal sealed class TrailerBackdrop : IDisposable
             }
 
             var mt = (IMFAttributes)Marshal.GetObjectForIUnknown(mtPtr);
+            wrappers.Add(mt);
             var kMaj = MfMtMajorType;
             var vMaj = MfMediaTypeVideo;
             var kSub = MfMtSubtype;
@@ -224,6 +230,7 @@ internal sealed class TrailerBackdrop : IDisposable
             }
 
             var curMt = (IMFAttributes)Marshal.GetObjectForIUnknown(curMtPtr);
+            wrappers.Add(curMt);
             var kFs = MfMtFrameSize;
             if (curMt.GetUINT64(ref kFs, out var frameSize) < 0)
             {
@@ -251,6 +258,7 @@ internal sealed class TrailerBackdrop : IDisposable
             }
 
             instance = new TrailerBackdrop(width, height, initialPixels);
+            Program.Log($"Playing a trailer at {width}x{height}");
             ready.TrySetResult(instance);
 
             var clock = Stopwatch.StartNew();
@@ -329,6 +337,11 @@ internal sealed class TrailerBackdrop : IDisposable
         finally
         {
             instance?._cts.Dispose();
+            foreach (var wrapper in wrappers)
+            {
+                Marshal.ReleaseComObject(wrapper);
+            }
+
             if (curMtPtr != IntPtr.Zero) Marshal.Release(curMtPtr);
             if (mtPtr != IntPtr.Zero) Marshal.Release(mtPtr);
             if (readerPtr != IntPtr.Zero) Marshal.Release(readerPtr);
@@ -386,15 +399,21 @@ internal sealed class TrailerBackdrop : IDisposable
         bool bottomUp,
         byte[] destination)
     {
+        // Each wrapper made here holds a reference to a decoded frame of a few megabytes. Left to the
+        // garbage collector, which cannot see that memory, they piled up to 10 GB within a minute of
+        // playing, so both are released as soon as the frame is copied.
         var sample = (IMFSample)Marshal.GetObjectForIUnknown(samplePtr);
-        if (sample.ConvertToContiguousBuffer(out var bufferPtr) < 0 || bufferPtr == IntPtr.Zero)
-        {
-            return false;
-        }
+        IMFMediaBuffer? mediaBuffer = null;
+        var bufferPtr = IntPtr.Zero;
 
         try
         {
-            var mediaBuffer = (IMFMediaBuffer)Marshal.GetObjectForIUnknown(bufferPtr);
+            if (sample.ConvertToContiguousBuffer(out bufferPtr) < 0 || bufferPtr == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            mediaBuffer = (IMFMediaBuffer)Marshal.GetObjectForIUnknown(bufferPtr);
             if (mediaBuffer.Lock(out var dataPtr, out _, out var currentLength) < 0 || dataPtr == IntPtr.Zero)
             {
                 return false;
@@ -429,7 +448,17 @@ internal sealed class TrailerBackdrop : IDisposable
         }
         finally
         {
-            Marshal.Release(bufferPtr);
+            if (mediaBuffer is not null)
+            {
+                Marshal.ReleaseComObject(mediaBuffer);
+            }
+
+            if (bufferPtr != IntPtr.Zero)
+            {
+                Marshal.Release(bufferPtr);
+            }
+
+            Marshal.ReleaseComObject(sample);
         }
     }
 

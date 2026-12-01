@@ -266,7 +266,9 @@ internal sealed class AnimatedBackdrop : IDisposable
 
         _canvasFrame = frameIndex;
 
-        if (!_canvas.ScalePixels(_scaled.PeekPixels(), new SKSamplingOptions(SKFilterMode.Linear)))
+        // A new pixmap each frame, so it is disposed here rather than left to the finaliser.
+        using var target = _scaled.PeekPixels();
+        if (!_canvas.ScalePixels(target, new SKSamplingOptions(SKFilterMode.Linear)))
         {
             return false;
         }
