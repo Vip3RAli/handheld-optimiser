@@ -131,7 +131,6 @@ public sealed class AnimatedBackdropTests
                 1920,
                 1080,
                 ArtworkBlur.Light,
-                ArtworkPosition.Top,
                 Color.FromRgb(0x1E, 0x3A, 0x5F),
                 Color.FromRgb(0x0F, 0x11, 0x15),
                 0.7);

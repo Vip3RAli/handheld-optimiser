@@ -78,6 +78,8 @@
                             local:MenuRow.About="Open the folder the game is installed in." />
                     <Button x:Name="PropertiesItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE946;" Content="Executable properties"
                             local:MenuRow.About="The game's executable file properties." />
+                    <Button x:Name="WallpaperItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE91B;" Content="Next wallpaper"
+                            local:MenuRow.About="Change this game's full screen picture. The last choice is its banner." />
                     <Button x:Name="ArtworkItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE8B9;" Content="Artwork"
                             local:MenuRow.About="Change the artwork for this game's card." />
                     <Button x:Name="CloseGameItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE711;" Content="Close game"
@@ -135,11 +137,13 @@
                     <Button x:Name="MovingBackgroundSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE768;" Content="Animated background"
                             local:MenuRow.About="Circles that come and go behind the Modern theme. Uses more power, so best turned off on battery." />
                     <Button x:Name="BackgroundGroup" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xEB9F;" Content="Background &amp; Artwork"
-                            local:MenuRow.About="The background behind the games: artwork, colours, blur and position." />
+                            local:MenuRow.About="The background behind the games: artwork, colours, blur and wallpaper." />
                     <Button x:Name="TvGroup" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE7F4;" Content="Docked Display"
                             local:MenuRow.About="Custom settings for when the handheld is docked to a monitor or TV." />
                     <Button x:Name="DockedHudGroup" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE9D9;" Content="Docked HUD"
                             local:MenuRow.About="Customise the background and layout of the Docked HUD on the handheld's screen." />
+                    <Button x:Name="IdleGroup" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE823;" Content="Idle Screen"
+                            local:MenuRow.About="What happens when the library is left alone for a while." />
                     <!-- For touch, which has no B button. -->
                     <Button x:Name="LibraryDisplaySettingsBackItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE72B;" Content="Back"
                             local:MenuRow.About="Back to Settings." />
@@ -227,10 +231,40 @@
                             local:MenuRow.About="Choose how strongly the background is tinted." />
                     <Button x:Name="BlurSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE8B9;" Content="Artwork blur"
                             local:MenuRow.About="Blur the background so the game cards stand out." />
-                    <Button x:Name="PositionSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE8B9;" Content="Artwork position"
-                            local:MenuRow.About="Choose which part of the artwork shows behind the library." />
+                    <Button x:Name="NextWallpaperSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE91B;" Content="Next wallpaper"
+                            local:MenuRow.About="Change the picked game's full screen picture. The last choice is its banner." />
                     <!-- For touch, which has no B button. -->
                     <Button x:Name="BackgroundSettingsBackItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE72B;" Content="Back"
+                            local:MenuRow.About="Back to Look &amp; Layout." />
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <Border Style="{StaticResource BumperGlyph}" Margin="22,0,8,0">
+                            <TextBlock Text="&#x25C0; &#x25B6;" FontSize="11" FontWeight="Bold" />
+                        </Border>
+                        <TextBlock Text="Adjust" FontSize="15" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource HintGlyph}" Background="#3FA34D">
+                            <TextBlock Text="A" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="Change" FontSize="15" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource HintGlyph}" Background="#C8423B">
+                            <TextBlock Text="B" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="Back" FontSize="15" VerticalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- What happens when the library is left alone for a while. -->
+                <StackPanel x:Name="IdleItems" Visibility="Collapsed">
+                    <Button x:Name="IdleDelaySetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE823;" Content="Rest after"
+                            local:MenuRow.About="How long the library is left alone before it rests." />
+                    <Button x:Name="IdleInterfaceSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE7B3;" Content="Hide"
+                            local:MenuRow.About="What fades away while the library rests." />
+                    <Button x:Name="IdleTrailerSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE769;" Content="Game trailers"
+                            local:MenuRow.About="Pause the trailer and show the game's artwork while the library rests." />
+                    <Button x:Name="IdleArtworkSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE91B;" Content="Change artwork"
+                            local:MenuRow.About="Move through your games' artwork while the library rests." />
+                    <!-- For touch, which has no B button. -->
+                    <Button x:Name="IdleBackItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE72B;" Content="Back"
                             local:MenuRow.About="Back to Look &amp; Layout." />
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">

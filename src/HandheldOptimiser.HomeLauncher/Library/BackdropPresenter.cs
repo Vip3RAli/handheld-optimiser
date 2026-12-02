@@ -8,7 +8,7 @@ using System.Windows.Threading;
 
 namespace HandheldOptimiser.HomeLauncher.Library;
 
-internal sealed record TrailerProgressUi(Border Pill, TextBlock Text, Border Track, Border Fill);
+internal sealed record TrailerProgressUi(Border Pill, TextBlock Icon, TextBlock Text, Border Track, Border Fill);
 
 /// <summary>
 /// What is behind the library: the focused game's colours or artwork, the Xbox 360's green behind the
@@ -22,7 +22,7 @@ internal sealed record TrailerProgressUi(Border Pill, TextBlock Text, Border Tra
 /// <param name="keepsGreen">
 /// Whether the green stays whichever game is picked, as it does around the open Not installed card.
 /// </param>
-/// <param name="trailerProgress">Optional hint-bar pill showing trailer download progress.</param>
+/// <param name="trailerProgress">Optional hint-bar pill saying that a trailer or artwork is being fetched.</param>
 internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectangle video, Rectangle videoShade,
     LibraryState state, LibraryOptions options, LibraryNavigation navigation, Func<bool> keepsGreen,
     TrailerProgressUi? trailerProgress = null)
@@ -54,6 +54,25 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
     private WriteableBitmap? _trailerTarget;
     private bool _trailerRendering;
 
+    // The game behind the library, and what resting asks of its trailer. The count tells work started for
+    // one rest, or one wake, that another has since taken its place.
+    private GameTile? _tile;
+    private bool _resting;
+    private bool _pauseTrailer;
+    private bool _clearArtwork;
+    private int _restCount;
+    private Brush? _shadedArtwork;
+
+    // The resting artwork going from game to game, and whether it has covered the picked game's yet.
+    private CancellationTokenSource? _slides;
+    private bool _covered;
+    private static readonly Duration SlideFadeTime = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>A resting picture has been put up to fill the screen, so nothing should be left over it.</summary>
+    public event Action? Filled;
+
+    private static readonly Duration RestFadeTime = TimeSpan.FromMilliseconds(900);
+
     /// <summary>
     /// Puts the game's colours, or its artwork when the player chose that, behind the library once the
     /// focus has settled on it. Artwork falls back to the colours for a game with none.
@@ -75,6 +94,7 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
 
         HideDownloadProgress();
         _key = tile.Game.Key;
+        _tile = tile;
         _ = LoadAsync(tile, ReplaceLoad());
     }
 
@@ -127,9 +147,236 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
         }
     }
 
+    /// <summary>
+    /// The library has been left alone. A trailer pauses and fades to the game's artwork, if the player
+    /// chose that; one still on its way arrives paused.
+    /// </summary>
+    /// <param name="clearArtwork">
+    /// Whether the interface is out of the way, so a trailer's or an artwork background's picture can fill
+    /// the screen, sharp and unshaded.
+    /// </param>
+    /// <param name="slideEvery">
+    /// How often the screen then moves on to another game's artwork, or zero to stay on the picked game's.
+    /// </param>
+    public void Rest(bool pauseTrailer, bool clearArtwork, TimeSpan slideEvery)
+    {
+        _resting = true;
+        _pauseTrailer = pauseTrailer;
+        _clearArtwork = clearArtwork;
+        _restCount++;
+        HoldIfResting();
+
+        StopSlides();
+        if (clearArtwork && slideEvery > TimeSpan.Zero)
+        {
+            _slides = new CancellationTokenSource();
+            _ = SlideAsync(slideEvery, _slides.Token);
+        }
+    }
+
+    /// <summary>Carries a paused trailer on, and puts the shaded background back.</summary>
+    public void Wake()
+    {
+        var held = _resting && _pauseTrailer;
+        _resting = false;
+        _pauseTrailer = false;
+        _restCount++;
+        var covered = _covered;
+        StopSlides();
+
+        // A plain background has no picture to go back to, only another game's to take away.
+        if (covered && _shadedArtwork is null)
+        {
+            ShowBrush(null);
+        }
+
+        if (_shadedArtwork is { } shaded)
+        {
+            _shadedArtwork = null;
+            ShowBrush(shaded);
+        }
+
+        if (held && _trailer is { } trailer)
+        {
+            trailer.Resume();
+            StartRendering();
+            video.Visibility = videoShade.Visibility = Visibility.Visible;
+            FadeVideo(1, FadeTime, null);
+        }
+    }
+
+    private void HoldIfResting()
+    {
+        if (_resting)
+        {
+            _ = HoldAsync();
+        }
+    }
+
+    private async Task HoldAsync()
+    {
+        var rest = _restCount;
+        var pausing = _pauseTrailer && _trailer is not null;
+
+        // Not over the green, nor for a game that is not installed, which has only its colours behind it.
+        if (_clearArtwork && !_covered && (pausing || options.Background == BackgroundKind.Artwork)
+            && _tile is { IsInstalled: true } tile && tile.Game.Key == _key)
+        {
+            var (width, height) = Pixels();
+            (width, height) = Backdrops.CapSize(width, height);
+            try
+            {
+                // Cut to cover the screen, with no colours or shade: nothing is over it to be read.
+                var clear = await Task.Run(async () =>
+                    (await Wallpapers.FindAsync(tile.Game) ?? await Artwork.FindAsync(tile.Game)) is { } path
+                        ? Backdrops.Card(path, width, height)
+                        : null);
+                if (rest != _restCount)
+                {
+                    return;
+                }
+
+                if (clear is not null)
+                {
+                    var brush = new ImageBrush(clear) { Stretch = Stretch.Fill };
+                    brush.Freeze();
+                    _shadedArtwork ??= front.Fill;
+                    ShowBrush(brush);
+                    Filled?.Invoke();
+                }
+            }
+            catch (Exception ex) when (!LibraryApp.IsFatal(ex))
+            {
+                // The shaded artwork already there does instead.
+                Program.Log($"The resting artwork could not be made: {ex.Message}");
+            }
+        }
+
+        if (rest != _restCount || !_pauseTrailer || _trailer is not { } trailer)
+        {
+            return;
+        }
+
+        FadeVideo(0, RestFadeTime, () =>
+        {
+            if (rest == _restCount)
+            {
+                trailer.Pause();
+                StopRendering();
+                video.Visibility = videoShade.Visibility = Visibility.Collapsed;
+            }
+        });
+    }
+
+    private void StopSlides()
+    {
+        _slides?.Cancel();
+        _slides?.Dispose();
+        _slides = null;
+        _covered = false;
+    }
+
+    /// <summary>
+    /// Fills the resting screen with one installed game's artwork after another. A trailer the player chose
+    /// to keep playing is left on.
+    /// </summary>
+    private async Task SlideAsync(TimeSpan every, CancellationToken stopped)
+    {
+        var games = state.Shown(false).Where(t => t is { IsInstalled: true, IsApp: false }).ToList();
+        var queue = new Queue<GameTile>(IdleClock.After(games, games.FindIndex(t => t.Game.Key == _key)));
+
+        try
+        {
+            while (queue.Count > 1)
+            {
+                await Task.Delay(every, stopped);
+                if (_trailer is not null && !_pauseTrailer)
+                {
+                    continue;
+                }
+
+                var (width, height) = Pixels();
+                (width, height) = Backdrops.CapSize(width, height);
+
+                // A game with no artwork is dropped, and the next one tried at once.
+                while (queue.TryDequeue(out var tile))
+                {
+                    var picture = await Task.Run(async () =>
+                    {
+                        var card = (await Wallpapers.FindAsync(tile.Game) ?? await Artwork.FindAsync(tile.Game)) is { } path
+                            ? Backdrops.Card(path, width, height)
+                            : null;
+
+                        // As for the library's own backgrounds: decoding leaves buffers only a collection frees.
+                        GC.Collect();
+                        return card;
+                    });
+                    if (stopped.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (picture is null)
+                    {
+                        continue;
+                    }
+
+                    queue.Enqueue(tile);
+                    var brush = new ImageBrush(picture) { Stretch = Stretch.Fill };
+                    brush.Freeze();
+                    _covered = true;
+                    _shadedArtwork ??= front.Fill;
+                    ShowBrush(brush, SlideFadeTime);
+                    Filled?.Invoke();
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Woken.
+        }
+        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
+        {
+            Program.Log($"The resting artwork stopped changing: {ex.Message}");
+        }
+    }
+
+    private void FadeVideo(double to, Duration time, Action? done)
+    {
+        var fade = new DoubleAnimation(video.Opacity, to, time) { FillBehavior = FillBehavior.Stop };
+        if (done is not null)
+        {
+            fade.Completed += (_, _) => done();
+        }
+
+        video.Opacity = videoShade.Opacity = to;
+        video.BeginAnimation(UIElement.OpacityProperty, fade);
+        videoShade.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
+    private void StartRendering()
+    {
+        if (!_trailerRendering)
+        {
+            _trailerRendering = true;
+            CompositionTarget.Rendering += OnTrailerRender;
+        }
+    }
+
+    private void StopRendering()
+    {
+        if (_trailerRendering)
+        {
+            _trailerRendering = false;
+            CompositionTarget.Rendering -= OnTrailerRender;
+        }
+    }
+
     /// <summary>Lets go of the background while a game is in front, along with the rest of the memory.</summary>
     public void Clear()
     {
+        StopSlides();
         _load?.Cancel();
         _load?.Dispose();
         _load = null;
@@ -183,10 +430,14 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
             ? BackgroundKind.Colours
             : options.Background;
         var blur = options.Blur;
-        var position = options.Position;
         var (width, height) = Pixels();
         var (from, to) = tile.BackdropColours;
         var shade = Shade(options.Strength);
+
+        if (background == BackgroundKind.AnimatedArtwork && (Artwork.IsAnimatedDue(tile.Game) || Artwork.IsDue(tile.Game)))
+        {
+            ShowFetchingArtwork();
+        }
 
         if (background == BackgroundKind.AnimatedArtwork)
         {
@@ -197,7 +448,7 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
                     return ((AnimatedBackdrop, byte[], int)?)null;
                 }
 
-                var anim = AnimatedBackdrop.Open(animPath, width, height, blur, position, from, to, shade);
+                var anim = AnimatedBackdrop.Open(animPath, width, height, blur, from, to, shade);
                 if (anim is null)
                 {
                     return null;
@@ -226,6 +477,15 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
             }
         }
 
+        // A full screen wallpaper takes the banner's place. One not yet on disk is fetched after the banner is
+        // up, so a first visit to a game is not left waiting.
+        var wallpaper = background == BackgroundKind.Artwork ? Wallpapers.Cached(tile.Game) : default;
+
+        if (background is BackgroundKind.Artwork or BackgroundKind.Trailer && wallpaper.Path is null && Artwork.IsDue(tile.Game))
+        {
+            ShowFetchingArtwork();
+        }
+
         // Built at the screen's own size off the UI thread, so showing it is only a copy.
         var backdrop = await Task.Run(async () =>
         {
@@ -235,8 +495,8 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
             }
 
             if (background is BackgroundKind.Artwork or BackgroundKind.AnimatedArtwork or BackgroundKind.Trailer
-                && await Artwork.FindAsync(tile.Game) is { } path
-                && Backdrops.FromArtwork(path, width, height, blur, position, from, to, shade) is { } artwork)
+                && (wallpaper.Path ?? await Artwork.FindAsync(tile.Game)) is { } path
+                && Backdrops.FromArtwork(path, width, height, blur, from, to, shade) is { } artwork)
             {
                 // Decoding artwork (up to 4K) leaves tens of MB of buffers behind, some of them outside
                 // the managed heap where only a collection frees them. Left alone they pile up with
@@ -254,6 +514,26 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
         }
 
         Show(backdrop);
+        HoldIfResting();
+
+        if (wallpaper.Due)
+        {
+            ShowFetchingArtwork();
+            var late = await Task.Run(async () => await Wallpapers.FindAsync(tile.Game) is { } path
+                ? Backdrops.FromArtwork(path, width, height, blur, from, to, shade)
+                : null);
+            if (superseded.IsCancellationRequested)
+            {
+                return;
+            }
+
+            HideDownloadProgress();
+            if (late is not null)
+            {
+                Show(late);
+                HoldIfResting();
+            }
+        }
 
         if (background == BackgroundKind.Trailer)
         {
@@ -354,7 +634,7 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
 
     private async void OnAnimationTick(int generation)
     {
-        if (generation != _animationGeneration || _decodingFrame || _animation is null || _animationTarget is null || !navigation.InFront)
+        if (generation != _animationGeneration || _decodingFrame || _covered || _animation is null || _animationTarget is null || !navigation.InFront)
         {
             return;
         }
@@ -385,7 +665,7 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
         }
     }
 
-    private void ShowBrush(Brush? brush)
+    private void ShowBrush(Brush? brush, Duration? over = null)
     {
         var previous = front.Fill;
         var previousOpacity = front.Opacity;
@@ -403,7 +683,7 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
             front.Fill = null;
             front.Opacity = 0;
             back.Fill = previous;
-            back.BeginAnimation(UIElement.OpacityProperty, Fade(previousOpacity, 0, () => back.Fill = null));
+            back.BeginAnimation(UIElement.OpacityProperty, Fade(previousOpacity, 0, () => back.Fill = null, over));
             return;
         }
 
@@ -419,7 +699,7 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
                 back.Fill = null;
                 back.Opacity = 0;
             }
-        }));
+        }, over));
     }
 
     private void ShowTrailer(TrailerBackdrop trailer, double shade)
@@ -449,18 +729,17 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
 
         _trailer = trailer;
         _trailerTarget = wb;
-        _trailerRendering = true;
-        CompositionTarget.Rendering += OnTrailerRender;
+        StartRendering();
+
+        // Arrived while the library rests: it fades straight back out to the artwork.
+        HoldIfResting();
     }
 
     private void StopVideo()
     {
-        if (_trailerRendering)
-        {
-            CompositionTarget.Rendering -= OnTrailerRender;
-            _trailerRendering = false;
-        }
-
+        StopRendering();
+        _shadedArtwork = null;
+        _covered = false;
         _trailer?.Dispose();
         _trailer = null;
         _trailerTarget = null;
@@ -474,6 +753,19 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
         video.Fill = null;
         videoShade.Fill = null;
         HideDownloadProgress();
+    }
+
+    private void ShowFetchingArtwork()
+    {
+        if (trailerProgress is null)
+        {
+            return;
+        }
+
+        trailerProgress.Icon.Text = "\uEB9F";
+        trailerProgress.Text.Text = "Fetching artwork\u2026";
+        trailerProgress.Track.Visibility = Visibility.Collapsed;
+        trailerProgress.Pill.Visibility = Visibility.Visible;
     }
 
     private void UpdateDownloadProgress(double? fraction, CancellationToken superseded)
@@ -494,6 +786,7 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
             return;
         }
 
+        trailerProgress.Icon.Text = "\uE714";
         trailerProgress.Pill.Visibility = Visibility.Visible;
         if (fraction is null)
         {
@@ -547,9 +840,9 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
         return brush;
     }
 
-    private static DoubleAnimation Fade(double from, double to, Action done)
+    private static DoubleAnimation Fade(double from, double to, Action done, Duration? over = null)
     {
-        var fade = new DoubleAnimation(from, to, FadeTime);
+        var fade = new DoubleAnimation(from, to, over ?? FadeTime);
 
         // Software rendering redraws the whole window for each step, so take fewer of them.
         Timeline.SetDesiredFrameRate(fade, 30);

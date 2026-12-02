@@ -31,6 +31,7 @@ internal sealed class TrailerBackdrop : IDisposable
     private byte[] _decodeBuffer;
     private byte[] _readyBuffer;
     private byte[] _presentBuffer;
+    private readonly ManualResetEventSlim _playing = new(true);
     private bool _hasNewFrame;
     private bool _disposed;
 
@@ -110,6 +111,12 @@ internal sealed class TrailerBackdrop : IDisposable
         WriteToBitmap(target, _presentBuffer);
         return true;
     }
+
+    /// <summary>Holds the trailer where it is. The decoder waits, using no processor, until <see cref="Resume"/>.</summary>
+    public void Pause() => _playing.Reset();
+
+    /// <summary>Carries on from where <see cref="Pause"/> held it.</summary>
+    public void Resume() => _playing.Set();
 
     public void Dispose()
     {
@@ -267,6 +274,21 @@ internal sealed class TrailerBackdrop : IDisposable
 
             while (!token.IsCancellationRequested)
             {
+                if (!instance._playing.IsSet)
+                {
+                    try
+                    {
+                        instance._playing.Wait(token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+
+                    // The clock ran on while the trailer was held, so it is timed again from the next frame.
+                    loopFirstTs = -1;
+                }
+
                 var hr = reader.ReadSample(MfSourceReaderFirstVideoStream, 0, out _, out var streamFlags, out var ts, out var samplePtr);
                 if (hr < 0)
                 {

@@ -10,7 +10,6 @@ internal sealed class LibraryOptions
     private BackgroundKind _background = LibrarySettings.Background;
     private ColourStrength _strength = LibrarySettings.Strength;
     private ArtworkBlur _blur = LibrarySettings.Blur;
-    private ArtworkPosition _position = LibrarySettings.Position;
     private bool _showStatus = LibrarySettings.ShowStatus;
     private bool _showFilter = LibrarySettings.ShowFilter;
     private bool _quickActions = LibrarySettings.QuickActions;
@@ -29,7 +28,6 @@ internal sealed class LibraryOptions
         _background = LibrarySettings.Background;
         _strength = LibrarySettings.Strength;
         _blur = LibrarySettings.Blur;
-        _position = LibrarySettings.Position;
         _showStatus = LibrarySettings.ShowStatus;
         _quickActions = LibrarySettings.QuickActions;
         _showHidden = LibrarySettings.ShowHidden;
@@ -77,12 +75,6 @@ internal sealed class LibraryOptions
     {
         get => _blur;
         set => LibrarySettings.Blur = _blur = value;
-    }
-
-    public ArtworkPosition Position
-    {
-        get => _position;
-        set => LibrarySettings.Position = _position = value;
     }
 
     /// <summary>The battery and Wi-Fi in the top bar.</summary>

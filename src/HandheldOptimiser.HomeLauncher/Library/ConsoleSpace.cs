@@ -37,6 +37,9 @@ internal sealed class ConsoleSpaceLayer : Grid
     private bool _moving;
     private (double Horizon, double Contact) _floorAt = (-1, -1);
 
+    /// <summary>The glass floor, which goes from the resting screen with the cards that stand on it.</summary>
+    public UIElement Floor => _floor;
+
     public ConsoleSpaceLayer()
     {
         IsHitTestVisible = false;

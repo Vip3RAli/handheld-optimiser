@@ -72,6 +72,14 @@ internal sealed class GamepadInput
     public event Action<FocusNavigationDirection>? Navigate;
     public event Action<GamepadAction>? Pressed;
 
+    /// <summary>
+    /// Told while anything is held. True means that woke a resting library, and nothing more comes of it
+    /// until everything has been let go.
+    /// </summary>
+    public Func<bool>? Held { get; set; }
+
+    private bool _swallowing;
+
     public GamepadInput(Dispatcher dispatcher)
     {
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Input, (_, _) => Poll(), dispatcher);
@@ -86,6 +94,7 @@ internal sealed class GamepadInput
         _heldStickBit = 0;
         _leftTriggerDown = false;
         _rightTriggerDown = false;
+        _swallowing = false;
         _timer.Start();
     }
 
@@ -96,6 +105,20 @@ internal sealed class GamepadInput
         var buttons = ReadButtons(out var leftTrigger, out var rightTrigger);
         var pressed = (ushort)(buttons & ~_previous);
         _previous = buttons;
+
+        if (buttons == 0 && leftTrigger < TriggerRelease && rightTrigger < TriggerRelease)
+        {
+            _swallowing = false;
+        }
+        else if (buttons != 0 || leftTrigger >= TriggerEngage || rightTrigger >= TriggerEngage)
+        {
+            _swallowing |= Held?.Invoke() == true;
+        }
+
+        if (_swallowing)
+        {
+            return;
+        }
 
         foreach (var (bit, action) in Buttons)
         {
