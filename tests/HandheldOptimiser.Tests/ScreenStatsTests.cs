@@ -215,12 +215,12 @@ public class ScreenStatsTests
         Assert.Equal((1920, 1080), ScreenStatsLayout.PanelSize([(1920, 1080), (1600, 900)], 1920, 1080));
 
     [Fact]
-    public void The_panel_goes_centred_under_the_monitor_which_stays_at_the_corner()
+    public void The_panel_goes_centred_above_the_monitor_which_stays_at_the_corner()
     {
         var (monitors, panel) = ScreenStatsLayout.Arrange([new ScreenRect(0, 0, 1920, 1080)], 1280, 720);
 
         Assert.Equal(new ScreenRect(0, 0, 1920, 1080), monitors[0]);
-        Assert.Equal(new ScreenRect(320, 1080, 1280, 720), panel);
+        Assert.Equal(new ScreenRect(320, -720, 1280, 720), panel);
     }
 
     [Fact]
@@ -230,18 +230,18 @@ public class ScreenStatsTests
         var (monitors, panel) = ScreenStatsLayout.Arrange([new ScreenRect(1280, 0, 1920, 1080)], 1280, 720);
 
         Assert.Equal(new ScreenRect(0, 0, 1920, 1080), monitors[0]);
-        Assert.Equal(new ScreenRect(320, 1080, 1280, 720), panel);
+        Assert.Equal(new ScreenRect(320, -720, 1280, 720), panel);
     }
 
     [Fact]
-    public void Two_monitors_keep_their_places_and_the_panel_goes_under_both()
+    public void Two_monitors_keep_their_places_and_the_panel_goes_above_both()
     {
         var (monitors, panel) = ScreenStatsLayout.Arrange(
             [new ScreenRect(-2560, -200, 2560, 1440), new ScreenRect(0, 0, 1920, 1080)], 1280, 720);
 
         Assert.Equal(new ScreenRect(-2560, -200, 2560, 1440), monitors[0]);
         Assert.Equal(new ScreenRect(0, 0, 1920, 1080), monitors[1]);
-        Assert.Equal(new ScreenRect(320, 1240, 1280, 720), panel);
+        Assert.Equal(new ScreenRect(320, -920, 1280, 720), panel);
     }
 
     // ----- Keeping other windows and the mouse off the panel -----
@@ -279,9 +279,9 @@ public class ScreenStatsTests
         Assert.Equal(Monitor, ScreenStatsLayout.Fill(Panel, Panel, Monitor));
 
     [Fact]
-    public void The_mouse_is_kept_around_the_monitors_which_leaves_out_the_panel_under_them() =>
+    public void The_mouse_is_kept_around_the_monitors_which_leaves_out_the_panel_above_them() =>
         Assert.Equal(new ScreenRect(-2560, -200, 4480, 1440),
-            ScreenStatsLayout.CursorArea([new ScreenRect(-2560, -200, 2560, 1440), new ScreenRect(0, 0, 1920, 1080)], new ScreenRect(320, 1240, 1280, 720)));
+            ScreenStatsLayout.CursorArea([new ScreenRect(-2560, -200, 2560, 1440), new ScreenRect(0, 0, 1920, 1080)], new ScreenRect(320, -920, 1280, 720)));
 
     [Fact]
     public void A_panel_left_beside_the_monitors_keeps_the_mouse_on_the_main_monitor() =>

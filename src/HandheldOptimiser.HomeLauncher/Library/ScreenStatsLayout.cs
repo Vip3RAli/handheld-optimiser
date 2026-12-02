@@ -300,8 +300,11 @@ internal static class ScreenStatsLayout
     /// <summary>
     /// Where each monitor and the panel go once the panel is turned on beside them. The main monitor (the one at
     /// the desktop's corner, or else the first) is put at the corner, which keeps it the main screen, so games
-    /// and the library open there; the others keep their places around it. The panel goes under them all,
-    /// centred under the main monitor, as the Ally sits under it on the desk.
+    /// and the library open there; the others keep their places around it. The panel goes above them all,
+    /// centred over the main monitor. It sat under them until 2026-12-02, but the mouse is kept off it, and in
+    /// Xbox mode the pointer is drawn by Windows (see <see cref="PointerTrail"/>), which draws an arrow on past
+    /// the screen's edge: at the bottom of the monitor its lower part showed on the top of the panel. An arrow
+    /// hangs down from its tip, so at the monitor's top edge it falls on the monitor instead.
     /// </summary>
     public static (IReadOnlyList<ScreenRect> Monitors, ScreenRect Panel) Arrange(IReadOnlyList<ScreenRect> monitors,
         int panelWidth, int panelHeight)
@@ -313,8 +316,8 @@ internal static class ScreenStatsLayout
 
         var main = MainMonitor(monitors);
         var moved = monitors.Select(m => m with { X = m.X - main.X, Y = m.Y - main.Y }).ToList();
-        var bottom = moved.Max(m => m.Bottom);
-        return (moved, new ScreenRect((main.Width - panelWidth) / 2, bottom, panelWidth, panelHeight));
+        var top = moved.Min(m => m.Y);
+        return (moved, new ScreenRect((main.Width - panelWidth) / 2, top - panelHeight, panelWidth, panelHeight));
     }
 
     /// <summary>Whether a window is on the panel, which is where its middle is.</summary>
@@ -350,7 +353,7 @@ internal static class ScreenStatsLayout
         to.Height + window.Height - from.Height);
 
     /// <summary>
-    /// Where the mouse is kept: around every monitor, which leaves out the panel as it sits under them all.
+    /// Where the mouse is kept: around every monitor, which leaves out the panel as it sits above them all.
     /// When that would take in the panel, as when Windows would not move it under, only the main monitor.
     /// </summary>
     /// <returns>The area, or null when there is no monitor.</returns>

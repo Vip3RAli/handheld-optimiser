@@ -105,6 +105,10 @@ internal static class Program
             return 0;
         }
 
+        // Windows starts the home app as Xbox mode begins, whichever home app is chosen, so this is where
+        // the pointer is kept from freezing there.
+        Library.PointerTrail.KeepPointerMoving();
+
         var (target, customPath, customArgs) = ReadSettings();
 
         // Opens the library whatever the saved choice, for a desktop shortcut, for testing, or when the
