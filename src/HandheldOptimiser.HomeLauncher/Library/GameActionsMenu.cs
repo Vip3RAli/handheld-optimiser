@@ -87,6 +87,7 @@ internal sealed class GameActionsMenu
         view.FolderItem.Click += (_, _) => OpenFolder();
         view.PropertiesItem.Click += (_, _) => ShowProperties();
         view.ArtworkItem.Click += (_, _) => EditArtworkTitle();
+        view.WallpaperItem.Click += (_, _) => _ = NextWallpaperAsync();
         view.CloseGameItem.Click += (_, _) => CloseGame();
         view.CloseGameItem.LostKeyboardFocus += (_, _) =>
         {
@@ -155,6 +156,34 @@ internal sealed class GameActionsMenu
 
         _state.FocusedKey = tile.Game.Key;
         Refresh(tile);
+    }
+
+    private async Task NextWallpaperAsync()
+    {
+        if (_menu.Tile is not { } tile)
+        {
+            return;
+        }
+
+        _view.WallpaperItem.Tag = "Looking...";
+        var set = await Task.Run(() => Wallpapers.NextAsync(tile.Game));
+        if (ReferenceEquals(_menu.Tile, tile))
+        {
+            _view.WallpaperItem.Tag = Wallpapers.Describe(tile.Game);
+        }
+
+        if (set is null)
+        {
+            _notices.Show($"No full screen wallpaper was found for {tile.Title}.");
+        }
+        else if (_options.Background == BackgroundKind.Artwork)
+        {
+            _backdrop.Reload();
+        }
+        else
+        {
+            _notices.Show($"Wallpaper: {Wallpapers.Describe(set)}. It shows while the library rests.");
+        }
     }
 
     private bool BackToGame(Button opener)
@@ -243,6 +272,13 @@ internal sealed class GameActionsMenu
         var recommendation = installed && !tile.IsApp ? GameSettingsDb.Current.For(game) : null;
         view.RecommendedItem.Visibility = recommendation is null ? Visibility.Collapsed : Visibility.Visible;
         view.RecommendedItem.Tag = recommendation?.Target;
+
+        // Wallpapers show as the artwork background, and behind a resting library once a trailer pauses.
+        view.WallpaperItem.Visibility = installed && !tile.IsApp
+            && _options.Background is BackgroundKind.Artwork or BackgroundKind.Trailer
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        view.WallpaperItem.Tag = Wallpapers.Describe(game);
 
         view.AchievementsItem.Visibility = installed && !tile.IsApp ? Visibility.Visible : Visibility.Collapsed;
         view.AchievementsItem.Tag = installed && !tile.IsApp && Achievements.For(game) is { } ach ? ach.Describe() : null;

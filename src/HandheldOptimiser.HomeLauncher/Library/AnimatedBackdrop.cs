@@ -96,7 +96,6 @@ internal sealed class AnimatedBackdrop : IDisposable
         int screenWidth,
         int screenHeight,
         ArtworkBlur blur,
-        ArtworkPosition position,
         Color from,
         Color to,
         double shade)
@@ -125,19 +124,17 @@ internal sealed class AnimatedBackdrop : IDisposable
 
             var (width, height) = CapSize(screenWidth, screenHeight);
             var pictureHeight = Math.Clamp((int)Math.Round((double)width * codec.Info.Height / codec.Info.Width), 1, height);
-            var firstRow = position == ArtworkPosition.Bottom ? height - pictureHeight : 0;
+            var firstRow = height - pictureHeight;
 
             var baseGradient = Backdrops.BuildGradientPixels(from, to, width, height, shade);
             var alphas = Backdrops.ShadeByRow(height, Backdrops.PictureShade);
             var rowAlpha = new double[pictureHeight];
             var rowShow = new double[pictureHeight];
 
-            var atBottom = position == ArtworkPosition.Bottom;
             var fade = pictureHeight < height ? pictureHeight * Backdrops.FadeShare : 0;
             for (var y = 0; y < pictureHeight; y++)
             {
-                var fromMeetingEdge = atBottom ? y : pictureHeight - 1 - y;
-                rowShow[y] = fromMeetingEdge >= fade ? 1 : Backdrops.Smooth(fromMeetingEdge / fade);
+                rowShow[y] = y >= fade ? 1 : Backdrops.Smooth(y / fade);
                 rowAlpha[y] = alphas[firstRow + y];
             }
 

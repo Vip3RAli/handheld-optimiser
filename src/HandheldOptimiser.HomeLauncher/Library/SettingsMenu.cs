@@ -28,6 +28,9 @@ internal sealed class SettingsMenu
     /// <summary>A Home Screen setting that the deals below the games follow has changed.</summary>
     public event Action? HomeScreenChanged;
 
+    /// <summary>How long the library waits before it rests has changed.</summary>
+    public event Action? IdleChanged;
+
     /// <summary>A layout's name as the menu shows it.</summary>
     private static string LayoutName(LibraryLayout layout) => layout switch
     {
@@ -78,7 +81,21 @@ internal sealed class SettingsMenu
         view.SystemGroup.Click += (_, _) => OpenCategory(view.SystemItems);
 
         // Look & Layout's groups.
-        view.BackgroundGroup.Click += (_, _) => _menu.Show(view.BackgroundItems, "Background & Artwork", LibraryDisplay);
+        view.BackgroundGroup.Click += (_, _) =>
+        {
+            Refresh();
+            _menu.Show(view.BackgroundItems, "Background & Artwork", LibraryDisplay);
+        };
+
+        view.IdleGroup.Click += (_, _) =>
+        {
+            Refresh();
+            _menu.Show(view.IdleItems, "Idle Screen", LibraryDisplay);
+        };
+        view.IdleDelaySetting.Click += (_, _) => StepIdleDelay(1);
+        view.IdleInterfaceSetting.Click += (_, _) => StepIdleInterface(1);
+        view.IdleTrailerSetting.Click += (_, _) => ToggleIdleTrailers();
+        view.IdleArtworkSetting.Click += (_, _) => StepIdleArtwork(1);
 
         // Every API key, each row its own menu's.
         view.ApiKeysGroup.Click += (_, _) =>
@@ -99,7 +116,7 @@ internal sealed class SettingsMenu
         view.BackgroundSetting.Click += (_, _) => StepBackground(1);
         view.StrengthSetting.Click += (_, _) => StepStrength(1);
         view.BlurSetting.Click += (_, _) => StepBlur(1);
-        view.PositionSetting.Click += (_, _) => StepPosition(1);
+        view.NextWallpaperSetting.Click += (_, _) => _ = NextWallpaperAsync();
         view.ArtworkKeySetting.Click += (_, _) => EditArtworkKey();
         view.OldSchoolLookSetting.Click += (_, _) => StepOldSchoolLook();
         view.MovingBackgroundSetting.Click += (_, _) =>
@@ -204,7 +221,7 @@ internal sealed class SettingsMenu
         {
             view.LibraryDisplaySettingsBackItem, view.GamesAppsSettingsBackItem, view.SleepTweaksSettingsBackItem,
             view.BackgroundSettingsBackItem, view.DisplaySettingsBackItem, view.TvSettingsBackItem,
-            view.DockedHudBackItem, view.SystemBackItem, view.ApiKeysBackItem
+            view.DockedHudBackItem, view.IdleBackItem, view.SystemBackItem, view.ApiKeysBackItem
         })
         {
             back.Click += (_, _) => menu.Back();
@@ -268,6 +285,7 @@ internal sealed class SettingsMenu
         foreach (var (group, row) in new[]
         {
             (view.BackgroundItems, view.BackgroundGroup), (view.TvItems, view.TvGroup), (view.DockedHudItems, view.DockedHudGroup),
+            (view.IdleItems, view.IdleGroup),
             (view.ApiKeysItems, view.ApiKeysGroup), (view.BackgroundAppsItems, view.BackgroundAppsGroup),
             (view.PowerCoolingItems, view.PowerCoolingGroup), (view.StoreAppsItems, view.StoreAppsGroup),
             (view.AccountsItems, view.AccountsGroup), (view.OwnedItems, view.OwnedGroup), (view.DealsItems, view.DealsGroup),
@@ -337,10 +355,18 @@ internal sealed class SettingsMenu
             : Visibility.Collapsed;
         view.BlurSetting.Tag = _options.Blur.ToString();
 
-        view.PositionSetting.Visibility = view.BlurSetting.Visibility;
-        view.PositionSetting.Tag = _options.Position.ToString();
+        // For the game that was picked as the menu opened, wherever its wallpaper shows.
+        var picked = _state.FocusedTile is { IsInstalled: true, IsApp: false } focused
+            && _options.Background is BackgroundKind.Artwork or BackgroundKind.Trailer ? focused : null;
+        view.NextWallpaperSetting.Visibility = picked is null ? Visibility.Collapsed : Visibility.Visible;
+        view.NextWallpaperSetting.Tag = picked is null ? null : Wallpapers.Describe(picked.Game);
 
-        view.LayoutSetting.Tag = LayoutName(LibrarySettings.Layout);
+        view.LayoutSetting.Tag = LayoutName(!OnDockedLayout ? LibrarySettings.Layout : LibrarySettings.DockedLayout switch
+        {
+            DockedLayout.Grid => LibraryLayout.Grid,
+            DockedLayout.OldSchool => LibraryLayout.OldSchool,
+            _ => LibraryLayout.Row
+        });
 
         // Each layout shows its games' details its own way (2026-11-16): the grid on the last game's picture, the
         // row below the picked game with what its store says, and the NXE layout on the picked card, as chosen.
@@ -383,6 +409,25 @@ internal sealed class SettingsMenu
         view.DockedSizeSetting.Tag = LibrarySettings.DockedSize is var size and > 0
             ? $"{size}%"
             : "Fit to the screen";
+
+        var idle = LibrarySettings.IdleSeconds;
+        view.IdleGroup.Tag = IdleClock.Describe(idle);
+        view.IdleDelaySetting.Tag = IdleClock.Describe(idle);
+        view.IdleInterfaceSetting.IsEnabled = idle > 0;
+        view.IdleInterfaceSetting.Tag = LibrarySettings.IdleInterface switch
+        {
+            IdleInterface.AllButClock => "All but the clock",
+            IdleInterface.Nothing => "Nothing",
+            _ => "Everything"
+        };
+        view.IdleTrailerSetting.IsEnabled = idle > 0;
+        view.IdleTrailerSetting.Tag = LibrarySettings.IdlePausesTrailers ? "Pause to artwork" : "Keep playing";
+
+        // Only with the interface out of the way: otherwise the picture would not be the picked game's.
+        view.IdleArtworkSetting.IsEnabled = idle > 0 && LibrarySettings.IdleInterface != IdleInterface.Nothing;
+        view.IdleArtworkSetting.Tag = LibrarySettings.IdleArtworkSeconds is var every and > 0
+            ? $"Every {IdleClock.Describe(every)}"
+            : "Off";
 
         var hudBg = LibrarySettings.DockedHudBackground;
         var hudPhoto = LibrarySettings.DockedHudPhotoPath;
@@ -476,11 +521,30 @@ internal sealed class SettingsMenu
         _backdrop.Reload();
     }
 
-    private void StepPosition(int step)
+    private async Task NextWallpaperAsync()
     {
-        _options.Position = SettingSteps.Step(_options.Position, step);
+        if (_state.FocusedTile is not { IsInstalled: true, IsApp: false } tile)
+        {
+            return;
+        }
+
+        _view.NextWallpaperSetting.Tag = "Looking...";
+        var set = await Task.Run(() => Wallpapers.NextAsync(tile.Game));
         Refresh();
-        _backdrop.Reload();
+
+        if (set is null)
+        {
+            _notices.Show($"No full screen wallpaper was found for {tile.Title}.");
+            return;
+        }
+
+        var later = _options.Background == BackgroundKind.Artwork ? "" : " It shows while the library rests.";
+        if (_options.Background == BackgroundKind.Artwork)
+        {
+            _backdrop.Reload();
+        }
+
+        _notices.Show($"{tile.Title} wallpaper: {Wallpapers.Describe(set)}.{later}");
     }
 
     private void StepBlur(int step)
@@ -506,8 +570,18 @@ internal sealed class SettingsMenu
 
     // ----- The layout, its order, and docked mode -----
 
+    /// <summary>Whether the layout on screen is the one chosen for a TV or monitor.</summary>
+    private bool OnDockedLayout => _host.Docked && LibrarySettings.DockedMode;
+
+    /// <summary>Changes the layout that is on screen: on a TV or monitor, the one chosen for it.</summary>
     private void StepLayout(int step)
     {
+        if (OnDockedLayout)
+        {
+            StepDockedLayout(step);
+            return;
+        }
+
         LibrarySettings.Layout = SettingSteps.Step(LibrarySettings.Layout, step);
         LayoutChanged();
     }
@@ -543,6 +617,33 @@ internal sealed class SettingsMenu
     private void LayoutChanged()
     {
         _host.LayoutSettingsChanged();
+        Refresh();
+    }
+
+    // ----- Idle screen -----
+
+    private void StepIdleDelay(int step)
+    {
+        LibrarySettings.IdleSeconds = StepChoice(LibrarySettings.IdleSeconds, IdleClock.Delays, step);
+        Refresh();
+        IdleChanged?.Invoke();
+    }
+
+    private void StepIdleInterface(int step)
+    {
+        LibrarySettings.IdleInterface = SettingSteps.Step(LibrarySettings.IdleInterface, step);
+        Refresh();
+    }
+
+    private void ToggleIdleTrailers()
+    {
+        LibrarySettings.IdlePausesTrailers = !LibrarySettings.IdlePausesTrailers;
+        Refresh();
+    }
+
+    private void StepIdleArtwork(int step)
+    {
+        LibrarySettings.IdleArtworkSeconds = StepChoice(LibrarySettings.IdleArtworkSeconds, IdleClock.ArtworkTimes, step);
         Refresh();
     }
 
@@ -646,10 +747,6 @@ internal sealed class SettingsMenu
         {
             StepStrength(step);
         }
-        else if (ReferenceEquals(row, view.PositionSetting))
-        {
-            StepPosition(step);
-        }
         else if (ReferenceEquals(row, view.BlurSetting))
         {
             StepBlur(step);
@@ -745,6 +842,22 @@ internal sealed class SettingsMenu
         {
             LibrarySettings.DockedMode = !LibrarySettings.DockedMode;
             LayoutChanged();
+        }
+        else if (ReferenceEquals(row, view.IdleDelaySetting))
+        {
+            StepIdleDelay(step);
+        }
+        else if (ReferenceEquals(row, view.IdleInterfaceSetting))
+        {
+            StepIdleInterface(step);
+        }
+        else if (ReferenceEquals(row, view.IdleArtworkSetting))
+        {
+            StepIdleArtwork(step);
+        }
+        else if (ReferenceEquals(row, view.IdleTrailerSetting))
+        {
+            ToggleIdleTrailers();
         }
         else if (ReferenceEquals(row, view.DockedHudBgSetting))
         {

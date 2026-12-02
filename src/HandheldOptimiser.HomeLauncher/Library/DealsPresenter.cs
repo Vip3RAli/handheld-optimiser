@@ -136,13 +136,29 @@ internal sealed class DealsPresenter
     private int _driftWay = 1;
     private TimeSpan _driftLast;
 
+    private bool _resting;
+
+    /// <summary>Whether the library is resting with the row hidden, when moving it would only use power.</summary>
+    public bool Resting
+    {
+        get => _resting;
+        set
+        {
+            if (_resting != value)
+            {
+                _resting = value;
+                Drift();
+            }
+        }
+    }
+
     /// <summary>
     /// Starts or stops the row of deals moving by itself: only when switched on, in the grid or the row, with
     /// the library in front and the display on.
     /// </summary>
     public void Drift()
     {
-        _driftOn = LibrarySettings.ScrollDeals && _window.IsActive && !_play.DisplayOff && !_layouts.IsOldSchool
+        _driftOn = !_resting && LibrarySettings.ScrollDeals && _window.IsActive && !_play.DisplayOff && !_layouts.IsOldSchool
             && _view.DealsPanel.Visibility == Visibility.Visible && _view.DealsScroller.Visibility == Visibility.Visible;
         if (!_driftOn)
         {

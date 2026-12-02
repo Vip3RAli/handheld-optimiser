@@ -120,14 +120,14 @@ internal static class Backdrops
     }
 
     /// <summary>
-    /// The whole artwork across the top or the bottom of the screen, as sharp or as blurred as the
+    /// The whole artwork across the bottom of the screen, as sharp or as blurred as the
     /// player chose, fading into the game's colour gradient over the rest. Banner artwork is about three
     /// times as wide as it is tall, so filling a 16:9 screen with it would crop away two fifths of the
     /// picture. Null when the file cannot be read as a picture.
     /// </summary>
     /// <param name="shade">How much of the shade to apply to the gradient, from 0 to 1.</param>
     public static BitmapSource? FromArtwork(string path, int width, int height, ArtworkBlur blur,
-        ArtworkPosition position, Color from, Color to, double shade)
+        Color from, Color to, double shade)
     {
         (width, height) = CapSize(width, height);
         var (divisor, radius) = Plan(blur);
@@ -152,16 +152,14 @@ internal static class Backdrops
             {
                 var alphas = ShadeByRow(height, PictureShade);
 
-                var atBottom = position == ArtworkPosition.Bottom;
-                var firstRow = atBottom ? height - pictureHeight : 0;
+                var firstRow = height - pictureHeight;
 
-                // The picture gives way to the gradient over this many rows, on the side where the two meet.
+                // The picture gives way to the gradient over this many rows, along its top.
                 var fade = pictureHeight < height ? pictureHeight * FadeShare : 0;
 
                 Parallel.For(0, pictureHeight, y =>
                 {
-                    var fromMeetingEdge = atBottom ? y : pictureHeight - 1 - y;
-                    var show = fromMeetingEdge >= fade ? 1 : Smooth(fromMeetingEdge / fade);
+                    var show = y >= fade ? 1 : Smooth(y / fade);
                     var alpha = alphas[firstRow + y];
                     var keep = 1 - alpha;
                     var source = y * width * BytesPerPixel;
