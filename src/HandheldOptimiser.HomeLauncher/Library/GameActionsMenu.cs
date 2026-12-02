@@ -36,11 +36,19 @@ internal sealed class GameActionsMenu
 
     // The profile open in the menu, and the resolutions and refresh rates its screen offers.
     private GameProfile _profile = GameProfile.None;
+    private ProfileSlot _profileSlot = ProfileSlot.Default;
     private IReadOnlyList<int> _profileRates = [];
     private IReadOnlyList<Resolution> _profileSizes = [];
 
     // The optimised settings open in the menu.
     private GameRecommendation? _recommendation;
+
+    // Achievements browser state: current filter, active rows, and cancellation for lazy icon loads.
+    private AchievementFilter _achievementFilter = AchievementFilter.All;
+    private List<AchievementRowModel> _achievementRows = [];
+    private CancellationTokenSource? _achievementIconsCts;
+    private bool _syncingAchievements;
+    private readonly HashSet<string> _autoRefreshedIcons = new(StringComparer.OrdinalIgnoreCase);
 
     public GameActionsMenu(MenuView view, MenuPresenter menu, NoticePresenter notices, LibraryState state, LibraryOptions options,
         TileArtwork artwork, BackdropPresenter backdrop, ContinuePresenter continuePresenter, ILibraryHost host)
@@ -63,8 +71,12 @@ internal sealed class GameActionsMenu
         view.ProfileItem.Click += (_, _) => OpenProfile();
         view.RecommendedItem.Click += (_, _) => OpenRecommended();
         view.AchievementsItem.Click += (_, _) => OpenAchievements();
-        view.AchievementsSyncItem.Click += (_, _) => SyncGameAchievements();
+        view.AchievementsFilterItem.Click += (_, _) => StepAchievementsFilter(1);
+        view.AchievementsSyncItem.Click += (_, _) => _ = SyncGameAchievementsAsync(quiet: false);
         view.AchievementsBackItem.Click += (_, _) => menu.Back();
+        view.AchievementsList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) => LoadVisibleAchievementIcons()));
+        view.AchievementsList.SelectionChanged += (_, _) => LoadVisibleAchievementIcons();
+        menu.LeavingAchievements += ClearAchievementsBrowser;
         view.SaveSnapshotsItem.Click += (_, _) => OpenSaveSnapshots();
         view.BackupSaveNowItem.Click += (_, _) => BackupSaveNow();
         view.SaveFolderSettingItem.Click += (_, _) => EditSaveFolder();
@@ -97,6 +109,7 @@ internal sealed class GameActionsMenu
             }
         };
 
+        view.ProfileSlotSetting.Click += (_, _) => StepProfile(view.ProfileSlotSetting, 1);
         view.ProfilePowerSetting.Click += (_, _) => StepProfile(view.ProfilePowerSetting, 1);
         view.ProfileResolutionSetting.Click += (_, _) => StepProfile(view.ProfileResolutionSetting, 1);
         view.ProfileRefreshSetting.Click += (_, _) => StepProfile(view.ProfileRefreshSetting, 1);
@@ -108,6 +121,11 @@ internal sealed class GameActionsMenu
         view.ProfileBoostSetting.Click += (_, _) => StepProfile(view.ProfileBoostSetting, 1);
         view.ProfileAcBoostSetting.Click += (_, _) => StepProfile(view.ProfileAcBoostSetting, 1);
         view.ProfileFreeSyncSetting.Click += (_, _) => StepProfile(view.ProfileFreeSyncSetting, 1);
+        view.ProfileVariBrightSetting.Click += (_, _) => StepProfile(view.ProfileVariBrightSetting, 1);
+        view.ProfileRsrSetting.Click += (_, _) => StepProfile(view.ProfileRsrSetting, 1);
+        view.ProfileAfmfSetting.Click += (_, _) => StepProfile(view.ProfileAfmfSetting, 1);
+        view.ProfileAntiLagSetting.Click += (_, _) => StepProfile(view.ProfileAntiLagSetting, 1);
+        view.ProfileChillSetting.Click += (_, _) => StepProfile(view.ProfileChillSetting, 1);
         view.ProfileControlsSetting.Click += (_, _) => StepProfile(view.ProfileControlsSetting, 1);
         view.ProfileExportItem.Click += (_, _) => ExportPreset();
         view.ProfileImportItem.Click += (_, _) => ImportPreset();
@@ -122,6 +140,7 @@ internal sealed class GameActionsMenu
         menu.SetBack(view.AchievementsItems, () => BackToGame(view.AchievementsItem));
         menu.SetBack(view.SaveSnapshotsItems, () => BackToGame(view.SaveSnapshotsItem));
         menu.AddStepper(StepProfile);
+        menu.AddStepper(StepAchievementsRow);
     }
 
     /// <summary>The library's own installs, whose rows (pause, cancel, update, check files, uninstall) a game's menu shows.</summary>
@@ -219,7 +238,7 @@ internal sealed class GameActionsMenu
 
         // Profiles only change things for games.
         view.ProfileItem.Visibility = installed && !tile.IsApp ? Visibility.Visible : Visibility.Collapsed;
-        view.ProfileItem.Tag = GameProfiles.For(game).HasAny ? "Set" : "Not set";
+        view.ProfileItem.Tag = ProfileSummaryTag(game);
 
         var recommendation = installed && !tile.IsApp ? GameSettingsDb.Current.For(game) : null;
         view.RecommendedItem.Visibility = recommendation is null ? Visibility.Collapsed : Visibility.Visible;
@@ -260,7 +279,8 @@ internal sealed class GameActionsMenu
         var canLookUp = Artwork.HasApiKey;
         // Wherever SteamGridDB's answer is on show: behind the library, on an Old School card, and on
         // every tile of an app, whose name is all there is to look it up by.
-        view.ArtworkItem.Visibility = _options.Background == BackgroundKind.Artwork || _host.Layout == LibraryLayout.OldSchool || tile.IsApp
+        view.ArtworkItem.Visibility = _options.Background is BackgroundKind.Artwork or BackgroundKind.AnimatedArtwork or BackgroundKind.Trailer
+            || _host.Layout == LibraryLayout.OldSchool || tile.IsApp
             ? Visibility.Visible : Visibility.Collapsed;
         view.ArtworkItem.IsEnabled = canLookUp;
         view.ArtworkItem.Tag = !canLookUp ? "Needs a SteamGridDB key" : Artwork.SearchTitle(game);
@@ -508,6 +528,28 @@ internal sealed class GameActionsMenu
 
     // ----- Its profile -----
 
+    private static string ProfileSummaryTag(Game game)
+    {
+        var hasBattery = GameProfiles.For(game, ProfileSlot.Battery).HasAny;
+        var hasPlugged = GameProfiles.For(game, ProfileSlot.PluggedIn).HasAny;
+        if (hasBattery && hasPlugged)
+        {
+            return "Battery & Plugged in";
+        }
+
+        if (hasBattery)
+        {
+            return "Battery";
+        }
+
+        if (hasPlugged)
+        {
+            return "Plugged in";
+        }
+
+        return GameProfiles.For(game).HasAny ? "Set" : "Not set";
+    }
+
     private void OpenProfile()
     {
         if (_menu.Tile is not { } tile)
@@ -515,7 +557,8 @@ internal sealed class GameActionsMenu
             return;
         }
 
-        _profile = GameProfiles.For(tile.Game);
+        _profileSlot = ProfileSlot.Default;
+        _profile = GameProfiles.For(tile.Game, _profileSlot);
         _profileRates = RefreshRates.Read()?.Available ?? [];
         _profileSizes = Resolutions.Read()?.Available ?? [];
 
@@ -526,6 +569,13 @@ internal sealed class GameActionsMenu
     private void RefreshProfile()
     {
         var view = _view;
+        view.ProfileSlotSetting.Tag = _profileSlot switch
+        {
+            ProfileSlot.Battery => "On battery",
+            ProfileSlot.PluggedIn => "Plugged in / docked",
+            _ => "Always (default)"
+        };
+
         var powerModes = PowerModes.Available;
         view.ProfilePowerSetting.IsEnabled = powerModes || _profile.PowerMode is not null;
         view.ProfilePowerSetting.Tag = _profile.PowerMode is { } mode ? PowerModes.Name(mode)
@@ -567,10 +617,15 @@ internal sealed class GameActionsMenu
             false => "Off",
             null => Unchanged
         };
-        view.ProfileFreeSyncSetting.Tag = _profile.FreeSync switch
+        view.ProfileFreeSyncSetting.Tag = OnOffUnchanged(_profile.FreeSync);
+        view.ProfileVariBrightSetting.Tag = OnOffUnchanged(_profile.VariBright);
+        view.ProfileRsrSetting.Tag = OnOffUnchanged(_profile.Rsr);
+        view.ProfileAfmfSetting.Tag = OnOffUnchanged(_profile.Afmf);
+        view.ProfileAntiLagSetting.Tag = OnOffUnchanged(_profile.AntiLag);
+        view.ProfileChillSetting.Tag = _profile.Chill switch
         {
-            true => "On",
             false => "Off",
+            true => _profile.ChillFps is { } chillFps ? $"{chillFps} fps" : "On",
             null => Unchanged
         };
         view.ProfileControlsSetting.Tag = _profile.ControllerMode is { } controls
@@ -578,10 +633,32 @@ internal sealed class GameActionsMenu
             : Unchanged;
     }
 
+    private static string OnOffUnchanged(bool? value) => value switch
+    {
+        true => "On",
+        false => "Off",
+        null => Unchanged
+    };
+
     /// <summary>Left and right on a profile row. Each row's choices start with Don't change.</summary>
     private bool StepProfile(Button row, int step)
     {
         var view = _view;
+        if (ReferenceEquals(row, view.ProfileSlotSetting))
+        {
+            if (_menu.Tile is not { } currentTile)
+            {
+                return false;
+            }
+
+            ProfileSlot[] slots = [ProfileSlot.Default, ProfileSlot.Battery, ProfileSlot.PluggedIn];
+            var index = Math.Max(0, Array.IndexOf(slots, _profileSlot));
+            _profileSlot = slots[(index + step + slots.Length) % slots.Length];
+            _profile = GameProfiles.For(currentTile.Game, _profileSlot);
+            RefreshProfile();
+            return true;
+        }
+
         GameProfile profile;
         if (ReferenceEquals(row, view.ProfilePowerSetting))
         {
@@ -646,6 +723,33 @@ internal sealed class GameActionsMenu
         {
             profile = _profile with { FreeSync = SettingSteps.StepChoice(_profile.FreeSync, [true, false], step) };
         }
+        else if (ReferenceEquals(row, view.ProfileVariBrightSetting))
+        {
+            profile = _profile with { VariBright = SettingSteps.StepChoice(_profile.VariBright, [true, false], step) };
+        }
+        else if (ReferenceEquals(row, view.ProfileRsrSetting))
+        {
+            profile = _profile with { Rsr = SettingSteps.StepChoice(_profile.Rsr, [true, false], step) };
+        }
+        else if (ReferenceEquals(row, view.ProfileAfmfSetting))
+        {
+            profile = _profile with { Afmf = SettingSteps.StepChoice(_profile.Afmf, [true, false], step) };
+        }
+        else if (ReferenceEquals(row, view.ProfileAntiLagSetting))
+        {
+            profile = _profile with { AntiLag = SettingSteps.StepChoice(_profile.AntiLag, [true, false], step) };
+        }
+        else if (ReferenceEquals(row, view.ProfileChillSetting))
+        {
+            int? current = _profile.Chill == false ? 0 : _profile.ChillFps;
+            var next = SettingSteps.StepChoice(current, [0, .. AutoTdp.FrameRates], step);
+            profile = next switch
+            {
+                null => _profile with { Chill = null, ChillFps = null },
+                0 => _profile with { Chill = false, ChillFps = null },
+                var fps => _profile with { Chill = true, ChillFps = fps }
+            };
+        }
         else if (ReferenceEquals(row, view.ProfileControlsSetting))
         {
             string?[] options = [null, .. AutoTdp.ControllerModes];
@@ -657,7 +761,7 @@ internal sealed class GameActionsMenu
             return false;
         }
 
-        if (_menu.Tile is { } tile && GameProfiles.Save(tile.Game, profile))
+        if (_menu.Tile is { } tile && GameProfiles.Save(tile.Game, profile, _profileSlot))
         {
             _profile = profile;
         }
@@ -865,59 +969,210 @@ internal sealed class GameActionsMenu
             return;
         }
 
+        _achievementFilter = AchievementFilter.All;
         var ach = Achievements.For(tile.Game);
         PopulateAchievementsRows(ach);
         var subtitle = ach is { Total: > 0 }
             ? $"{ach.Unlocked} of {ach.Total} unlocked ({ach.Percentage}%)"
             : "Sync to check your unlocked achievements";
         _menu.Show(_view.AchievementsItems, null, subtitle);
+
+        if (ach is { Total: > 0 }
+            && ach.Items.All(i => i.IconUrl is null && i.LockedIconUrl is null)
+            && _autoRefreshedIcons.Add(tile.Game.Key))
+        {
+            _ = SyncGameAchievementsAsync(quiet: true);
+        }
     }
 
-    private void PopulateAchievementsRows(GameAchievements? ach)
+    private bool StepAchievementsRow(Button row, int step)
     {
-        _menu.ClearRows(_view.AchievementsItems);
-        if (ach is not { Items.Count: > 0 })
+        if (!ReferenceEquals(row, _view.AchievementsFilterItem))
         {
-            return;
+            return false;
         }
 
-        foreach (var item in ach.Items.OrderByDescending(i => i.Unlocked).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).Take(40))
-        {
-            var status = item.Unlocked ? "Unlocked" : "Locked";
-            var desc = item.Description;
-            _menu.AddRow(_view.AchievementsItems, _view.AchievementsSyncItem, item.Name, status, () =>
-            {
-                if (!string.IsNullOrWhiteSpace(desc))
-                {
-                    _notices.Show($"{item.Name}: {desc}");
-                }
-            });
-        }
+        StepAchievementsFilter(step);
+        return true;
     }
 
-    private async void SyncGameAchievements()
+    private void StepAchievementsFilter(int step)
     {
         if (_menu.Tile is not { } tile)
         {
             return;
         }
 
-        _view.AchievementsSyncItem.Tag = "Syncing...";
-        var synced = await Achievements.SyncGameAsync(tile.Game);
-        _view.AchievementsSyncItem.Tag = null;
-        _continue.ForgetInfo();
-        _continue.Update();
+        var values = Enum.GetValues<AchievementFilter>();
+        var idx = Array.IndexOf(values, _achievementFilter);
+        _achievementFilter = values[(idx + step + values.Length) % values.Length];
+        PopulateAchievementsRows(Achievements.For(tile.Game));
+    }
 
-        if (!ReferenceEquals(_menu.List, _view.AchievementsItems) || _menu.Tile != tile)
+    private void PopulateAchievementsRows(GameAchievements? ach)
+    {
+        CancelAchievementIcons();
+        _achievementRows = [];
+        _view.AchievementsList.ItemsSource = null;
+
+        if (ach is not { Total: > 0, Items.Count: > 0 })
+        {
+            _view.AchievementsSummary.Visibility = Visibility.Collapsed;
+            _view.AchievementsFilterItem.Visibility = Visibility.Collapsed;
+            _view.AchievementsList.Visibility = Visibility.Collapsed;
+            _view.AchievementsEmptyText.Text = "No achievements cached yet. Press Sync achievements to check your store.";
+            _view.AchievementsEmptyText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        _view.AchievementsSummary.Visibility = Visibility.Visible;
+        _view.AchievementsFilterItem.Visibility = Visibility.Visible;
+        _view.AchievementsProgressText.Text = $"{ach.Unlocked} of {ach.Total} unlocked ({ach.Percentage}%)";
+        _view.AchievementsProgressFill.ScaleX = ach.Total > 0 ? Math.Clamp((double)ach.Unlocked / ach.Total, 0, 1) : 0;
+
+        var totalScore = ach.Items.Sum(i => i.Gamerscore ?? 0);
+        if (totalScore > 0)
+        {
+            var earnedScore = ach.Items.Where(i => i.Unlocked).Sum(i => i.Gamerscore ?? 0);
+            _view.AchievementsScoreText.Text = $"{earnedScore:N0} / {totalScore:N0} G";
+            _view.AchievementsScoreText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            _view.AchievementsScoreText.Visibility = Visibility.Collapsed;
+        }
+
+        var lockedCount = Math.Max(0, ach.Total - ach.Unlocked);
+        _view.AchievementsFilterItem.Tag = _achievementFilter switch
+        {
+            AchievementFilter.Unlocked => $"Unlocked ({ach.Unlocked})",
+            AchievementFilter.Locked => $"Locked ({lockedCount})",
+            _ => $"All ({ach.Total})"
+        };
+
+        var now = DateTimeOffset.UtcNow;
+        var filtered = AchievementRowModel.FilterAndSort(ach.Items, _achievementFilter);
+        _achievementRows = filtered.Select(item => new AchievementRowModel(item, now)).ToList();
+
+        if (_achievementRows.Count == 0)
+        {
+            _view.AchievementsList.Visibility = Visibility.Collapsed;
+            _view.AchievementsEmptyText.Text = _achievementFilter == AchievementFilter.Unlocked
+                ? "No unlocked achievements yet."
+                : "Every achievement is unlocked!";
+            _view.AchievementsEmptyText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        _view.AchievementsEmptyText.Visibility = Visibility.Collapsed;
+        _view.AchievementsList.Visibility = Visibility.Visible;
+        _view.AchievementsList.ItemsSource = _achievementRows;
+        _view.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, LoadVisibleAchievementIcons);
+    }
+
+    private void LoadVisibleAchievementIcons()
+    {
+        if (!ReferenceEquals(_menu.List, _view.AchievementsItems) || _menu.Tile is not { } tile || _achievementRows.Count == 0)
         {
             return;
         }
 
-        PopulateAchievementsRows(synced);
-        _menu.Subtitle = synced is { Total: > 0 }
-            ? $"{synced.Unlocked} of {synced.Total} unlocked ({synced.Percentage}%)"
-            : "No achievements found for this game";
-        _menu.ShowItems(_view.AchievementsSyncItem);
+        var center = _view.AchievementsList.SelectedIndex >= 0 ? _view.AchievementsList.SelectedIndex : 0;
+        if (Visuals.Child<ScrollViewer>(_view.AchievementsList) is { ViewportHeight: > 0 } scroller)
+        {
+            center = Math.Max(center, (int)scroller.VerticalOffset);
+        }
+
+        var from = Math.Max(0, center - 6);
+        var to = Math.Min(_achievementRows.Count - 1, center + 14);
+        var cts = _achievementIconsCts ??= new CancellationTokenSource();
+        var token = cts.Token;
+        var gameKey = tile.Game.Key;
+
+        for (var i = from; i <= to; i++)
+        {
+            var row = _achievementRows[i];
+            if (row.IconRequested || row.Icon is not null || row.Item.DisplayIconUrl is not { } url)
+            {
+                continue;
+            }
+
+            row.IconRequested = true;
+            _ = LoadRowIconAsync(row, gameKey, url, token);
+        }
+    }
+
+    private async Task LoadRowIconAsync(AchievementRowModel row, string gameKey, string url, CancellationToken token)
+    {
+        var icon = await Task.Run(() => AchievementIcons.LoadAsync(gameKey, url, token), token);
+        if (icon is not null && !token.IsCancellationRequested && ReferenceEquals(_menu.List, _view.AchievementsItems))
+        {
+            row.Icon = icon;
+        }
+    }
+
+    private void CancelAchievementIcons()
+    {
+        _achievementIconsCts?.Cancel();
+        _achievementIconsCts?.Dispose();
+        _achievementIconsCts = null;
+    }
+
+    private void ClearAchievementsBrowser()
+    {
+        CancelAchievementIcons();
+        _achievementRows = [];
+        _view.AchievementsList.ItemsSource = null;
+    }
+
+    private async Task SyncGameAchievementsAsync(bool quiet)
+    {
+        if (_syncingAchievements || _menu.Tile is not { } tile)
+        {
+            return;
+        }
+
+        _syncingAchievements = true;
+        _view.AchievementsSyncItem.Tag = "Syncing...";
+        try
+        {
+            var synced = await Achievements.SyncGameAsync(tile.Game);
+            _continue.ForgetInfo();
+            _continue.Update();
+
+            if (tile.Game.Store == GameStore.Xbox && StoreSessions.SignedIn(GameStore.Xbox))
+            {
+                XboxAccountApi.InvalidateProfileCache();
+                _host.RefreshAccount(force: true);
+            }
+
+            if (!ReferenceEquals(_menu.List, _view.AchievementsItems) || _menu.Tile != tile)
+            {
+                return;
+            }
+
+            PopulateAchievementsRows(synced);
+            _menu.Subtitle = synced is { Total: > 0 }
+                ? $"{synced.Unlocked} of {synced.Total} unlocked ({synced.Percentage}%)"
+                : "No achievements found for this game";
+            if (!quiet)
+            {
+                _menu.ShowItems(_view.AchievementsSyncItem);
+            }
+        }
+        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
+        {
+            Program.Log($"Could not sync achievements for {tile.Game.Key}: {ex.Message}");
+            if (!quiet)
+            {
+                _notices.Show("Achievements could not be synced right now.");
+            }
+        }
+        finally
+        {
+            _syncingAchievements = false;
+            _view.AchievementsSyncItem.Tag = null;
+        }
     }
 
     // ----- Save Guard snapshots -----

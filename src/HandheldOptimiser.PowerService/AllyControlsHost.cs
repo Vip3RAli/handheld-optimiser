@@ -16,6 +16,7 @@ internal sealed partial class AllyControlsHost(Action? toggleOverlay = null) : I
 
     // Coming back from sleep, the controller is not always ready straight away.
     private static readonly TimeSpan ResumeDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan WakeSettleDelay = TimeSpan.FromMilliseconds(50);
 
     // A Dispose that stops the thread mid-read returns within this, whether or not the thread has ended.
     private static readonly TimeSpan JoinLimit = TimeSpan.FromMilliseconds(500);
@@ -27,10 +28,11 @@ internal sealed partial class AllyControlsHost(Action? toggleOverlay = null) : I
     // leaving the controller in the older one. Never held by anything that answers the pipe's status.
     private readonly object _send = new();
 
-    // Set by Resume, so a wait between looks for the controller ends early.
+    // Set by Resume or OnWakeOrSignIn, so a wait between looks for the controller ends early.
     private readonly AutoResetEvent _wake = new(false);
 
     private readonly AllyButtonFilter _filter = new();
+    private readonly AllyCommands.LightingReapplySchedule _reapply = new();
     private readonly string _launcher = Path.Combine(AppContext.BaseDirectory, LauncherExe);
 
     private CancellationTokenSource? _stop;
@@ -46,6 +48,7 @@ internal sealed partial class AllyControlsHost(Action? toggleOverlay = null) : I
     // The mode held while Game Bar is open, over the saved one, or null. Never saved.
     private ControllerMode? _hold;
     private DateTime? _resumeAt;
+    private bool _probeNow;
     private bool _disposed;
 
     /// <summary>Whether the controller is open now.</summary>
@@ -145,12 +148,33 @@ internal sealed partial class AllyControlsHost(Action? toggleOverlay = null) : I
             }
 
             _resumeAt = DateTime.UtcNow + ResumeDelay;
+            _reapply.Clear();
             hid = _hid;
             _hid = null;
         }
 
         Log.Write("Back from sleep, so the controller is opened again");
         hid?.Dispose();
+        _wake.Set();
+    }
+
+    /// <summary>
+    /// Modern Standby display wake or user logon/unlock: wakes an already-open controller (or breaks retry
+    /// backoff if it was disconnected) and schedules follow-up mode/lighting writes after the MCU settles.
+    /// </summary>
+    public void OnWakeOrSignIn()
+    {
+        lock (_state)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _reapply.ScheduleWake(MonotonicClock.UtcNow);
+            _probeNow = true;
+        }
+
         _wake.Set();
     }
 
@@ -322,20 +346,39 @@ internal sealed partial class AllyControlsHost(Action? toggleOverlay = null) : I
         return "The controller did not answer. It will change when it is found again.";
     }
 
-    /// <summary>Updates the stick ring colour when set to Battery and the charge crosses a colour band.</summary>
+    /// <summary>
+    /// Re-applies pending boot/wake controller mode &amp; lighting checkpoints and updates Battery lighting when
+    /// the charge band changes. Called once a second by the service loop.
+    /// </summary>
     public void RefreshBatteryLighting()
     {
         IControllerBackend? hid;
+        bool reapplyDue;
+        string? lighting;
         (byte R, byte G, byte B)? previous;
+        var now = MonotonicClock.UtcNow;
         lock (_state)
         {
-            if (_lighting != AutoTdpProtocol.LightingBattery || _hid is null)
+            hid = _hid;
+            if (hid is null)
             {
                 return;
             }
 
-            hid = _hid;
+            reapplyDue = _reapply.TakeDue(now);
+            lighting = _lighting;
             previous = _lastBatteryColour;
+        }
+
+        if (reapplyDue)
+        {
+            ReapplyCurrent(hid);
+            return;
+        }
+
+        if (lighting != AutoTdpProtocol.LightingBattery)
+        {
+            return;
         }
 
         var percent = ReadBatteryPercent();
@@ -356,6 +399,55 @@ internal sealed partial class AllyControlsHost(Action? toggleOverlay = null) : I
             lock (_state)
             {
                 _lastBatteryColour = colour;
+            }
+        }
+    }
+
+    private void ReapplyCurrent(IControllerBackend hid)
+    {
+        string? lighting;
+        string colour;
+        ControllerMode? mode;
+        lock (_state)
+        {
+            lighting = _lighting;
+            colour = _colour;
+            mode = AllyCommands.ModeToSend(_mode, _hold);
+        }
+
+        var battery = lighting == AutoTdpProtocol.LightingBattery ? ReadBatteryPercent() : null;
+        var modeOk = true;
+        var lightingOk = true;
+        lock (_send)
+        {
+            if (hid.Wake())
+            {
+                Thread.Sleep(WakeSettleDelay);
+            }
+
+            if (mode is { } targetMode)
+            {
+                modeOk = hid.SetMode(targetMode);
+            }
+
+            if (lighting is not null)
+            {
+                lightingOk = hid.SetLighting(lighting, battery, colour);
+            }
+        }
+
+        if (!modeOk || !lightingOk)
+        {
+            Log.Write("The controller did not take the refreshed state, so it is opened again");
+            Drop(hid);
+            return;
+        }
+
+        if (lighting == AutoTdpProtocol.LightingBattery)
+        {
+            lock (_state)
+            {
+                _lastBatteryColour = AllyCommands.BatteryColour(battery);
             }
         }
     }
@@ -538,6 +630,10 @@ internal sealed partial class AllyControlsHost(Action? toggleOverlay = null) : I
         {
             Log.Write("The controller did not take the wake report");
         }
+        else
+        {
+            Thread.Sleep(WakeSettleDelay);
+        }
 
         var battery = lighting == AutoTdpProtocol.LightingBattery ? ReadBatteryPercent() : null;
         lock (_send)
@@ -548,22 +644,25 @@ internal sealed partial class AllyControlsHost(Action? toggleOverlay = null) : I
             }
 
             // With no stick lighting mode picked, the lights stay as they were.
-            if (lighting is null)
+            if (lighting is not null)
             {
-                return;
-            }
-
-            if (hid.SetLighting(lighting, battery, colour))
-            {
-                lock (_state)
+                if (hid.SetLighting(lighting, battery, colour))
                 {
-                    _lastBatteryColour = lighting == AutoTdpProtocol.LightingBattery ? AllyCommands.BatteryColour(battery) : null;
+                    lock (_state)
+                    {
+                        _lastBatteryColour = lighting == AutoTdpProtocol.LightingBattery ? AllyCommands.BatteryColour(battery) : null;
+                    }
+                }
+                else
+                {
+                    Log.Write($"The controller did not take the {lighting} lighting");
                 }
             }
-            else
-            {
-                Log.Write($"The controller did not take the {lighting} lighting");
-            }
+        }
+
+        lock (_state)
+        {
+            _reapply.ScheduleConnect(MonotonicClock.UtcNow);
         }
     }
 
@@ -674,13 +773,16 @@ internal sealed partial class AllyControlsHost(Action? toggleOverlay = null) : I
     private bool WaitForResume(CancellationToken stop, ref int attempt)
     {
         DateTime? until;
+        bool probeNow;
         lock (_state)
         {
             until = _resumeAt;
             _resumeAt = null;
+            probeNow = _probeNow;
+            _probeNow = false;
         }
 
-        if (until is not null)
+        if (until is not null || probeNow)
         {
             attempt = 0;
         }

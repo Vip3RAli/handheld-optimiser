@@ -11,7 +11,17 @@ internal sealed record AchievementItem(
     string Name,
     string? Description,
     bool Unlocked,
-    DateTimeOffset? UnlockedAt = null);
+    DateTimeOffset? UnlockedAt = null,
+    string? IconUrl = null,
+    string? LockedIconUrl = null,
+    int? Gamerscore = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? DisplayIconUrl => Unlocked ? (IconUrl ?? LockedIconUrl) : (LockedIconUrl ?? IconUrl);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool UsesUnlockedIconWhileLocked => !Unlocked && LockedIconUrl is null && IconUrl is not null;
+}
 
 /// <summary>The achievements found or synced for one game.</summary>
 internal sealed record GameAchievements(
@@ -156,13 +166,80 @@ internal static class Achievements
         try
         {
             var json = await Http.GetStringAsync(url);
-            return ParseSteamPlayerAchievements(gameKey, json);
+            if (ParseSteamPlayerAchievements(gameKey, json) is not { } parsed)
+            {
+                return null;
+            }
+
+            // Best-effort schema lookup to attach unlocked/locked icon URLs.
+            try
+            {
+                var schemaUrl = $"https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?appid={Uri.EscapeDataString(appId)}&key={Uri.EscapeDataString(apiKey)}&l=english";
+                var schemaJson = await Http.GetStringAsync(schemaUrl);
+                var icons = ParseSteamGameSchema(schemaJson);
+                if (icons.Count > 0)
+                {
+                    var enriched = parsed.Items
+                        .Select(item => icons.TryGetValue(item.Id, out var found)
+                            ? item with { IconUrl = item.IconUrl ?? found.Icon, LockedIconUrl = item.LockedIconUrl ?? found.IconGray }
+                            : item)
+                        .ToList();
+                    return parsed with { Items = enriched };
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException)
+            {
+            }
+
+            return parsed;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException)
         {
             Program.Log($"Could not fetch Steam achievements for {gameKey}: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>Extracts unlocked/locked icon URLs keyed by achievement API name from Steam's <c>GetSchemaForGame/v2</c>.</summary>
+    internal static Dictionary<string, (string? Icon, string? IconGray)> ParseSteamGameSchema(string json)
+    {
+        var map = new Dictionary<string, (string? Icon, string? IconGray)>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return map;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("game", out var game)
+                || !game.TryGetProperty("availableGameStats", out var stats)
+                || !stats.TryGetProperty("achievements", out var list)
+                || list.ValueKind != JsonValueKind.Array)
+            {
+                return map;
+            }
+
+            foreach (var entry in list.EnumerateArray())
+            {
+                if (!entry.TryGetProperty("name", out var n) || n.GetString() is not { Length: > 0 } id)
+                {
+                    continue;
+                }
+
+                var icon = entry.TryGetProperty("icon", out var ic) ? SafeIconUrl(ic.GetString()) : null;
+                var iconGray = entry.TryGetProperty("icongray", out var ig) ? SafeIconUrl(ig.GetString()) : null;
+                if (icon is not null || iconGray is not null)
+                {
+                    map[id] = (icon, iconGray);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return map;
     }
 
     /// <summary>Parses the JSON returned by Steam's <c>GetPlayerAchievements/v0001</c> endpoint.</summary>
@@ -360,7 +437,9 @@ internal static class Achievements
                     var display = bit.GetValueOrDefault("display") as Dictionary<string, object>;
                     var title = English(display?.GetValueOrDefault("name")) ?? name;
                     var description = English(display?.GetValueOrDefault("desc"));
-                    items.Add(new AchievementItem(name, title, description, (unlockedBits & (1u << index)) != 0));
+                    var iconUrl = SteamIconUrl(appId, display?.GetValueOrDefault("icon") as string);
+                    var lockedIconUrl = SteamIconUrl(appId, display?.GetValueOrDefault("icon_gray") as string);
+                    items.Add(new AchievementItem(name, title, description, (unlockedBits & (1u << index)) != 0, null, iconUrl, lockedIconUrl));
                 }
             }
 
@@ -392,7 +471,7 @@ internal static class Achievements
         {
             try
             {
-                if (File.Exists(candidate) && ParseGenericAchievementsJson(gameKey, File.ReadAllText(candidate)) is { Total: > 0 } parsed)
+                if (File.Exists(candidate) && ParseGenericAchievementsJson(gameKey, File.ReadAllText(candidate), Path.GetDirectoryName(candidate)) is { Total: > 0 } parsed)
                 {
                     return parsed;
                 }
@@ -405,7 +484,7 @@ internal static class Achievements
         return null;
     }
 
-    internal static GameAchievements? ParseGenericAchievementsJson(string gameKey, string json)
+    internal static GameAchievements? ParseGenericAchievementsJson(string gameKey, string json, string? baseFolder = null)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -437,8 +516,13 @@ internal static class Achievements
                 var earned = (elem.TryGetProperty("earned", out var e) && e.ValueKind == JsonValueKind.True)
                     || (elem.TryGetProperty("unlocked", out var u) && u.ValueKind == JsonValueKind.True)
                     || (elem.TryGetProperty("achieved", out var a) && a.ValueKind == JsonValueKind.Number && a.GetInt32() != 0);
+                var iconRaw = elem.TryGetProperty("icon", out var ic) && ic.ValueKind == JsonValueKind.String ? ic.GetString() : null;
+                var grayRaw = (elem.TryGetProperty("icongray", out var ig) && ig.ValueKind == JsonValueKind.String ? ig.GetString() : null)
+                    ?? (elem.TryGetProperty("icon_gray", out var ig2) && ig2.ValueKind == JsonValueKind.String ? ig2.GetString() : null);
+                var iconUrl = ResolveLocalOrWebIcon(iconRaw, baseFolder);
+                var lockedIconUrl = ResolveLocalOrWebIcon(grayRaw, baseFolder);
 
-                items.Add(new AchievementItem(id, display, desc, earned));
+                items.Add(new AchievementItem(id, display, desc, earned, null, iconUrl, lockedIconUrl));
             }
 
             return items.Count > 0
@@ -449,6 +533,85 @@ internal static class Achievements
         {
             return null;
         }
+    }
+
+    internal static string? SafeIconUrl(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        var normalized = trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "https://" + trimmed[7..]
+            : trimmed.StartsWith("//", StringComparison.Ordinal) ? "https:" + trimmed
+            : trimmed;
+        return Uri.TryCreate(normalized, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+            ? uri.AbsoluteUri
+            : null;
+    }
+
+    internal static string? SteamIconUrl(string? appId, string? icon)
+    {
+        if (string.IsNullOrWhiteSpace(icon))
+        {
+            return null;
+        }
+
+        var trimmed = icon.Trim();
+        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("//", StringComparison.Ordinal))
+        {
+            return SafeIconUrl(trimmed);
+        }
+
+        if (string.IsNullOrWhiteSpace(appId)
+            || trimmed.Contains('/')
+            || trimmed.Contains('\\')
+            || trimmed.Contains("..", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return $"https://shared.fastly.steamstatic.com/community_assets/images/apps/{Uri.EscapeDataString(appId)}/{Uri.EscapeDataString(trimmed)}";
+    }
+
+    private static string? ResolveLocalOrWebIcon(string? raw, string? baseFolder)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("//", StringComparison.Ordinal))
+        {
+            return SafeIconUrl(trimmed);
+        }
+
+        if (string.IsNullOrWhiteSpace(baseFolder))
+        {
+            return null;
+        }
+
+        try
+        {
+            var root = Path.GetFullPath(baseFolder);
+            var rootWithSep = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+            var full = Path.GetFullPath(Path.Combine(root, trimmed));
+            if (full.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+            {
+                return full;
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+        }
+
+        return null;
     }
 
     // ----- Cache on disk -----

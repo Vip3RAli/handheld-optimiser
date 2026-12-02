@@ -13,6 +13,7 @@ internal sealed partial class OverlayReadings : IDisposable
 {
     // The 3D engines' use, summed over every program, as Task Manager's GPU figure is.
     private const string GpuCounter = @"\GPU Engine(*engtype_3D)\Utilization Percentage";
+    private const string GpuMemoryCounter = @"\GPU Adapter Memory(*)\Dedicated Usage";
 
     // The processor's clock, as Task Manager's speed figure: its base clock in MHz, times how far above or
     // below it the processors run, in percent.
@@ -26,12 +27,14 @@ internal sealed partial class OverlayReadings : IDisposable
     private const uint PdhMoreData = 0x800007D2;
     private const int SystemBatteryState = 5;
     private const int UnknownRate = unchecked((int)0x80000000);
+    private const int QunsRunningD3DFullScreen = 3;
 
     private long _idle;
     private long _busy;
     private double? _smoothedRateMw;
     private nint _query;
     private nint _gpu;
+    private nint _gpuMemory;
     private nint _baseClock;
     private nint _performance;
     private nint _packagePower;
@@ -48,6 +51,7 @@ internal sealed partial class OverlayReadings : IDisposable
         }
 
         _gpu = Add(GpuCounter, "graphics use");
+        _gpuMemory = Add(GpuMemoryCounter, "graphics memory");
         _baseClock = Add(BaseClockCounter, "processor clock");
         _performance = Add(PerformanceCounter, "processor clock");
         _packagePower = Add(PackagePowerCounter, "power drawn");
@@ -66,7 +70,9 @@ internal sealed partial class OverlayReadings : IDisposable
             memoryUsed, memoryTotal, battery, charging,
             CpuGhz: collected ? CpuGhz() : null,
             PowerDrawn: collected && Value(_packagePower) is { } milliwatts ? milliwatts / 1000 : null,
-            BatteryMinutes: batteryMinutes);
+            BatteryMinutes: batteryMinutes,
+            GpuMemoryUsedGb: collected ? GpuMemoryUsedGb() : null,
+            GpuMemoryTotalGb: status.GpuMemoryNow is > 0 ? status.GpuMemoryNow : null);
     }
 
     /// <returns>The counter, or 0 when this device does not have it, which is logged once.</returns>
@@ -127,6 +133,19 @@ internal sealed partial class OverlayReadings : IDisposable
         }, 0);
 
         return inner;
+    }
+
+    /// <summary>True when a Direct3D exclusive full-screen game or app owns the active session.</summary>
+    public static bool IsD3DFullScreen()
+    {
+        try
+        {
+            return SHQueryUserNotificationState(out var state) == 0 && state == QunsRunningD3DFullScreen;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return false;
+        }
     }
 
     public void Dispose()
@@ -203,6 +222,44 @@ internal sealed partial class OverlayReadings : IDisposable
             }
 
             return Math.Min(sum, 100);
+        }
+    }
+
+    private unsafe double? GpuMemoryUsedGb()
+    {
+        if (_gpuMemory == 0)
+        {
+            return null;
+        }
+
+        uint size = 0;
+        if (PdhGetFormattedCounterArrayW(_gpuMemory, PdhFormatDouble, ref size, out _, null) != PdhMoreData || size == 0)
+        {
+            return null;
+        }
+
+        var buffer = new byte[size];
+        fixed (byte* start = buffer)
+        {
+            if (PdhGetFormattedCounterArrayW(_gpuMemory, PdhFormatDouble, ref size, out var count, start) != 0)
+            {
+                return null;
+            }
+
+            var items = (CounterItem*)start;
+            double sum = 0;
+            var valid = false;
+            for (var i = 0; i < count; i++)
+            {
+                if (items[i].Status == 0)
+                {
+                    sum += items[i].Value;
+                    valid = true;
+                }
+            }
+
+            const double Gb = 1024.0 * 1024 * 1024;
+            return valid ? sum / Gb : null;
         }
     }
 
@@ -324,6 +381,9 @@ internal sealed partial class OverlayReadings : IDisposable
 
     [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(nint window, out uint processId);
+
+    [LibraryImport("shell32.dll")]
+    private static partial int SHQueryUserNotificationState(out int state);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

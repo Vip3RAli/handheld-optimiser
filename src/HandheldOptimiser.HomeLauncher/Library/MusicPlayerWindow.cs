@@ -13,9 +13,9 @@ using HandheldOptimiser.PowerService;
 namespace HandheldOptimiser.HomeLauncher.Library;
 
 /// <summary>What the player is doing, as the widget shows it.</summary>
-internal sealed record MusicState(bool SignedIn, bool Playing, string Title, string Artist, string Art, double Position, double Duration)
+internal sealed record MusicState(bool SignedIn, bool Playing, string Title, string Artist, string Art, double Position, double Duration, int Volume = 100, bool Muted = false)
 {
-    public static readonly MusicState Nothing = new(false, false, "", "", "", 0, 0);
+    public static readonly MusicState Nothing = new(false, false, "", "", "", 0, 0, 100, false);
 }
 
 /// <summary>
@@ -30,9 +30,41 @@ internal sealed partial class MusicPlayerWindow : Window
     // Off screen, out of the taskbar and out of Alt+Tab, where it plays unseen.
     private const double Away = -32000;
 
-    // Saved beside the library's own data, so the sign-in is kept between runs.
+    // Saved beside the library's own data, so the sign-in and volume are kept between runs.
     private static readonly string DataFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HandheldOptimiser", "Music");
+
+    private static string VolumePath => Path.Combine(DataFolder, "volume.txt");
+
+    internal static int ClampVolume(int value) => Math.Clamp(value, 0, 100);
+
+    private static int LoadVolume()
+    {
+        try
+        {
+            if (File.Exists(VolumePath) && int.TryParse(File.ReadAllText(VolumePath).Trim(), out var saved))
+            {
+                return ClampVolume(saved);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        return 100;
+    }
+
+    private static void SaveVolume(int volume)
+    {
+        try
+        {
+            Directory.CreateDirectory(DataFolder);
+            File.WriteAllText(VolumePath, volume.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
 
     /// <summary>
     /// Run as each page is made, before the page's own scripts: keeps the page's handlers for the media
@@ -79,9 +111,12 @@ internal sealed partial class MusicPlayerWindow : Window
     private readonly WebView2 _browser = new();
     private bool _quitting;
     private bool _signingIn;
+    private int _volume = LoadVolume();
+    private bool _muted;
 
     public MusicPlayerWindow()
     {
+        _muted = _volume == 0;
         Title = "YouTube Music - Handheld Optimiser";
         Width = 1100;
         Height = 760;
@@ -138,19 +173,21 @@ internal sealed partial class MusicPlayerWindow : Window
         };
         await core.AddScriptToExecuteOnDocumentCreatedAsync(KeepHandlers);
 
-        // Back from signing in, the window goes away again.
+        // Back from signing in, the window goes away again; also re-apply saved volume on YouTube Music loads.
         core.NavigationCompleted += async (_, _) =>
         {
             try
             {
-                if (_signingIn
-                    && Uri.TryCreate(core.Source, UriKind.Absolute, out var sourceUri)
+                if (Uri.TryCreate(core.Source, UriKind.Absolute, out var sourceUri)
                     && sourceUri.Scheme == Uri.UriSchemeHttps
-                    && sourceUri.Host.Equals("music.youtube.com", StringComparison.OrdinalIgnoreCase)
-                    && await SignedInAsync())
+                    && sourceUri.Host.Equals("music.youtube.com", StringComparison.OrdinalIgnoreCase))
                 {
-                    _signingIn = false;
-                    PutAway();
+                    await ApplyVolumeAsync(_volume);
+                    if (_signingIn && await SignedInAsync())
+                    {
+                        _signingIn = false;
+                        PutAway();
+                    }
                 }
             }
             catch (Exception ex) when (!LibraryApp.IsFatal(ex))
@@ -190,12 +227,49 @@ internal sealed partial class MusicPlayerWindow : Window
                 root.GetProperty("artist").GetString() ?? "",
                 root.GetProperty("art").GetString() ?? "",
                 root.GetProperty("position").GetDouble(),
-                root.GetProperty("duration").GetDouble());
+                root.GetProperty("duration").GetDouble(),
+                _volume,
+                _muted);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or COMException)
         {
-            return MusicState.Nothing with { SignedIn = signedIn };
+            return MusicState.Nothing with { SignedIn = signedIn, Volume = _volume, Muted = _muted };
         }
+    }
+
+    public async Task SetVolumeAsync(int volume)
+    {
+        var clamped = ClampVolume(volume);
+        _volume = clamped;
+        _muted = clamped == 0;
+        SaveVolume(clamped);
+        await ApplyVolumeAsync(clamped);
+    }
+
+    private Task ApplyVolumeAsync(int volume)
+    {
+        if (_browser.CoreWebView2 is not { } core)
+        {
+            return Task.CompletedTask;
+        }
+
+        return core.ExecuteScriptAsync($$"""
+            (() => {
+              const v = {{volume}};
+              const p = document.getElementById('movie_player');
+              if (p && p.setVolume) {
+                p.setVolume(v);
+                if (v === 0 && p.mute) p.mute();
+                else if (v > 0 && p.unMute) p.unMute();
+              }
+              const video = document.querySelector('video');
+              if (video) {
+                video.volume = v / 100;
+                video.muted = v === 0;
+              }
+              return true;
+            })()
+            """);
     }
 
     public Task ToggleAsync() => _browser.CoreWebView2!.ExecuteScriptAsync(TogglePlay);

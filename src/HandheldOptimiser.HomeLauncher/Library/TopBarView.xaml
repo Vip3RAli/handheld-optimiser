@@ -221,14 +221,24 @@
                     The first letter of the gamertag shows until the picture is in, or when there is none.
                 -->
                 <StackPanel x:Name="AccountPanel" Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
-                    <Grid Width="28" Height="28">
+                    <Grid Width="30" Height="30">
                         <Ellipse Fill="#33FFFFFF" />
                         <TextBlock x:Name="AccountInitial" FontSize="14" FontWeight="SemiBold" Foreground="#F2F3F5"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                         <Ellipse x:Name="AccountPicture" />
                     </Grid>
-                    <TextBlock x:Name="AccountName" Margin="9,0,0,0" FontSize="16" Opacity="0.9" Foreground="#F2F3F5" MaxWidth="180"
-                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="AccountName" FontSize="15" FontWeight="SemiBold" Opacity="0.92" Foreground="#F2F3F5"
+                                   MaxWidth="180" TextTrimming="CharacterEllipsis" />
+                        <StackPanel x:Name="GamerscorePanel" Orientation="Horizontal" Margin="0,-1,0,0" Visibility="Collapsed">
+                            <Border Width="14" Height="14" CornerRadius="7" Background="#D8FFFFFF" VerticalAlignment="Center">
+                                <TextBlock Text="G" FontSize="9.5" FontWeight="Bold" Foreground="#14181F"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock x:Name="GamerscoreText" Margin="4,0,0,0" FontSize="12" FontWeight="SemiBold"
+                                       Opacity="0.82" Foreground="#F2F3F5" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
             </StackPanel>
         </StackPanel>

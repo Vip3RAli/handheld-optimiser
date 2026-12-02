@@ -24,7 +24,7 @@ internal enum PanelState
 internal readonly record struct ScreenSetup(bool MonitorOn, PanelState Panel, ScreenRect? PanelBounds);
 
 /// <summary>
-/// Turns the Ally's panel on beside the monitor for the stats screen, at 720p and under the monitor, and puts
+/// Turns the Ally's panel on beside the monitor for the stats screen, at 720p and above the monitor, and puts
 /// the screens back afterwards. Nothing is saved to Windows' own display settings: the change lasts until it
 /// is put back, the Ally is undocked, or Windows restarts, which all bring back the player's own setup.
 /// </summary>
@@ -86,7 +86,7 @@ internal static partial class AllyScreen
     }
 
     /// <summary>
-    /// Turns the panel on as a screen of its own beside the monitor, then makes it 720p and puts it under the
+    /// Turns the panel on as a screen of its own beside the monitor, then makes it 720p and puts it above the
     /// monitor, which stays the main screen.
     /// </summary>
     /// <returns>Whether the screens were changed, so they need putting back.</returns>
@@ -114,7 +114,7 @@ internal static partial class AllyScreen
             : $"Stats screen: Windows would not put the screens back (error {result})");
     }
 
-    /// <summary>The panel at 720p, under the main monitor, which is kept at the desktop's corner.</summary>
+    /// <summary>The panel at 720p, above the main monitor, which is kept at the desktop's corner.</summary>
     private static void Arrange()
     {
         if (Query() is not { } config)
@@ -149,18 +149,19 @@ internal static partial class AllyScreen
         SetSourceRect(modes, panelMode, place);
         var result = Apply(paths, modes);
 
-        // A size Windows will not take is dropped, and the panel kept as it is, just moved under the monitor.
+        // A size Windows will not take is dropped, and the panel kept as it is, just moved above the monitor.
+        // Its top moves with its height, so its bottom stays on the monitor's top.
         if (result != 0 && (width, height) != (current.Width, current.Height))
         {
             Program.Log($"Stats screen: Windows would not set the Ally's screen to {width}x{height} (error {result}), so it stays at {current.Width}x{current.Height}");
             var fallbackX = monitors.Count > 0 ? (monitors[0].Width - current.Width) / 2 : place.X;
-            SetSourceRect(modes, panelMode, place with { Width = current.Width, Height = current.Height, X = fallbackX });
+            SetSourceRect(modes, panelMode, place with { Width = current.Width, Height = current.Height, X = fallbackX, Y = place.Bottom - current.Height });
             result = Apply(paths, modes);
         }
 
         Program.Log(result == 0
-            ? $"Stats screen: the Ally's screen is {SourceRect(modes, panelMode)!.Value.Width}x{SourceRect(modes, panelMode)!.Value.Height}, under the monitor"
-            : $"Stats screen: Windows would not move the Ally's screen under the monitor (error {result}); it stays where Windows put it");
+            ? $"Stats screen: the Ally's screen is {SourceRect(modes, panelMode)!.Value.Width}x{SourceRect(modes, panelMode)!.Value.Height}, above the monitor"
+            : $"Stats screen: Windows would not move the Ally's screen above the monitor (error {result}); it stays where Windows put it");
     }
 
     private static unsafe int Apply(DisplayPath[] paths, DisplayModeInfo[] modes)

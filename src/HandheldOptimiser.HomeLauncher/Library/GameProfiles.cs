@@ -6,6 +6,13 @@ using Microsoft.Win32;
 
 namespace HandheldOptimiser.HomeLauncher.Library;
 
+internal enum ProfileSlot
+{
+    Default,
+    Battery,
+    PluggedIn
+}
+
 /// <summary>
 /// The settings a game is played with, switched to when it starts from the library. A null part leaves
 /// that setting as it is.
@@ -22,18 +29,49 @@ namespace HandheldOptimiser.HomeLauncher.Library;
 /// <param name="FreeSync">Whether AMD FreeSync VRR is enabled for this game.</param>
 /// <param name="MaxWatts">Optional maximum TDP ceiling (7 to 30 W) for TDP Engine during this game.</param>
 /// <param name="ControllerMode">Optional Ally controller mode (<see cref="AutoTdp.ControllerModes"/>) held during this game.</param>
+/// <param name="Rsr">Whether Radeon Super Resolution is enabled for this game.</param>
+/// <param name="Afmf">Whether AMD Fluid Motion Frames is enabled for this game.</param>
+/// <param name="AntiLag">Whether Radeon Anti-Lag is enabled for this game.</param>
+/// <param name="Chill">Whether Radeon Chill is enabled for this game.</param>
+/// <param name="ChillFps">Optional Radeon Chill FPS cap applied when <paramref name="Chill"/> is enabled.</param>
+/// <param name="VariBright">Whether AMD Vari-Bright is enabled for this game.</param>
 internal sealed record GameProfile(PowerMode? PowerMode, int? RefreshRate, int? Brightness, bool? CloseApps = null,
     Resolution? Resolution = null, int? AutoTdpFps = null, string? FanCurve = null, string? CpuBoostMode = null,
-    bool? AcBoostBursts = null, bool? FreeSync = null, int? MaxWatts = null, string? ControllerMode = null)
+    bool? AcBoostBursts = null, bool? FreeSync = null, int? MaxWatts = null, string? ControllerMode = null,
+    bool? Rsr = null, bool? Afmf = null, bool? AntiLag = null, bool? Chill = null, int? ChillFps = null,
+    bool? VariBright = null)
 {
     public static readonly GameProfile None = new(null, null, null);
 
     /// <summary>Whether it changes any of the device or service settings applied and restored around the game.</summary>
     public bool IsEmpty => PowerMode is null && RefreshRate is null && Brightness is null && Resolution is null
-        && CpuBoostMode is null && AcBoostBursts is null && FreeSync is null && ControllerMode is null;
+        && CpuBoostMode is null && AcBoostBursts is null && FreeSync is null && ControllerMode is null
+        && Rsr is null && Afmf is null && AntiLag is null && Chill is null && ChillFps is null
+        && VariBright is null;
 
     /// <summary>Whether this profile configures any per-game override, including TDP Engine or close-apps behaviour.</summary>
     public bool HasAny => !IsEmpty || CloseApps is not null || AutoTdpFps is not null || FanCurve is not null || MaxWatts is not null;
+
+    /// <summary>Combines this profile over <paramref name="fallback"/>, taking non-null fields from this profile first.</summary>
+    public GameProfile MergeOver(GameProfile fallback) => new(
+        PowerMode: PowerMode ?? fallback.PowerMode,
+        RefreshRate: RefreshRate ?? fallback.RefreshRate,
+        Brightness: Brightness ?? fallback.Brightness,
+        CloseApps: CloseApps ?? fallback.CloseApps,
+        Resolution: Resolution ?? fallback.Resolution,
+        AutoTdpFps: AutoTdpFps ?? fallback.AutoTdpFps,
+        FanCurve: FanCurve ?? fallback.FanCurve,
+        CpuBoostMode: CpuBoostMode ?? fallback.CpuBoostMode,
+        AcBoostBursts: AcBoostBursts ?? fallback.AcBoostBursts,
+        FreeSync: FreeSync ?? fallback.FreeSync,
+        MaxWatts: MaxWatts ?? fallback.MaxWatts,
+        ControllerMode: ControllerMode ?? fallback.ControllerMode,
+        Rsr: Rsr ?? fallback.Rsr,
+        Afmf: Afmf ?? fallback.Afmf,
+        AntiLag: AntiLag ?? fallback.AntiLag,
+        Chill: Chill ?? fallback.Chill,
+        ChillFps: ChillFps ?? fallback.ChillFps,
+        VariBright: VariBright ?? fallback.VariBright);
 
     /// <summary>A one-line summary for the quick actions menu.</summary>
     public string Describe()
@@ -86,12 +124,37 @@ internal sealed record GameProfile(PowerMode? PowerMode, int? RefreshRate, int? 
 
         if (AcBoostBursts is { } acBoost)
         {
-            parts.Add(acBoost ? "AC boost bursts on" : "AC boost bursts off");
+            parts.Add(acBoost ? "AC boost on" : "AC boost off");
         }
 
         if (FreeSync is { } freeSync)
         {
             parts.Add(freeSync ? "FreeSync on" : "FreeSync off");
+        }
+
+        if (VariBright is { } variBright)
+        {
+            parts.Add(variBright ? "Vari-Bright on" : "Vari-Bright off");
+        }
+
+        if (Rsr is { } rsr)
+        {
+            parts.Add(rsr ? "RSR on" : "RSR off");
+        }
+
+        if (Afmf is { } afmf)
+        {
+            parts.Add(afmf ? "AFMF on" : "AFMF off");
+        }
+
+        if (AntiLag is { } antiLag)
+        {
+            parts.Add(antiLag ? "Anti-Lag on" : "Anti-Lag off");
+        }
+
+        if (Chill is { } chill)
+        {
+            parts.Add(chill ? (ChillFps is { } c ? $"Chill {c} fps" : "Chill on") : "Chill off");
         }
 
         if (ControllerMode is { } controls)
@@ -111,7 +174,35 @@ internal static class GameProfiles
 
     internal static void ClearCache() => Cache.Clear();
 
-    public static GameProfile For(Game game) => Cache.GetOrAdd(game.Key, ReadFromRegistry);
+    public static string SlotKey(string gameKey, ProfileSlot slot) => slot switch
+    {
+        ProfileSlot.Battery => $"{gameKey}@battery",
+        ProfileSlot.PluggedIn => $"{gameKey}@plugged",
+        _ => gameKey
+    };
+
+    public static GameProfile For(Game game, ProfileSlot slot = ProfileSlot.Default) =>
+        Cache.GetOrAdd(SlotKey(game.Key, slot), ReadFromRegistry);
+
+    public static bool HasAnySlot(Game game) =>
+        For(game, ProfileSlot.Default).HasAny
+        || For(game, ProfileSlot.Battery).HasAny
+        || For(game, ProfileSlot.PluggedIn).HasAny;
+
+    public static GameProfile ResolveForLaunch(
+        GameProfile shared, GameProfile battery, GameProfile pluggedIn, bool onBattery, bool isDocked)
+    {
+        var specific = onBattery && !isDocked ? battery : pluggedIn;
+        return specific.MergeOver(shared);
+    }
+
+    public static GameProfile ForLaunch(Game game, bool onBattery, bool isDocked) =>
+        ResolveForLaunch(
+            For(game, ProfileSlot.Default),
+            For(game, ProfileSlot.Battery),
+            For(game, ProfileSlot.PluggedIn),
+            onBattery,
+            isDocked);
 
     private static GameProfile ReadFromRegistry(string gameKey)
     {
@@ -144,6 +235,12 @@ internal static class GameProfiles
         bool? freeSync = null;
         int? maxWatts = null;
         string? controls = null;
+        bool? rsr = null;
+        bool? afmf = null;
+        bool? antiLag = null;
+        bool? chill = null;
+        int? chillFps = null;
+        bool? variBright = null;
 
         foreach (var part in text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -189,6 +286,25 @@ internal static class GameProfiles
                 case "freesync" when value is "on" or "off":
                     freeSync = value == "on";
                     break;
+                case "rsr" when value is "on" or "off":
+                    rsr = value == "on";
+                    break;
+                case "afmf" when value is "on" or "off":
+                    afmf = value == "on";
+                    break;
+                case "antilag" when value is "on" or "off":
+                    antiLag = value == "on";
+                    break;
+                case "chill" when value is "on" or "off":
+                    chill = value == "on";
+                    break;
+                case "chillfps" when int.TryParse(value, out var parsed) && parsed is >= 30 and <= 300:
+                    chillFps = parsed;
+                    chill ??= true;
+                    break;
+                case "varibright" when value is "on" or "off":
+                    variBright = value == "on";
+                    break;
                 case "watts" when int.TryParse(value, out var parsed)
                     && parsed is >= AutoTdpProtocol.LowestWatts and <= AutoTdpProtocol.HighestWatts:
                     maxWatts = parsed;
@@ -205,8 +321,13 @@ internal static class GameProfiles
             }
         }
 
+        if (chill is false)
+        {
+            chillFps = null;
+        }
+
         return new GameProfile(mode, hertz, brightness, closeApps, resolution, autoTdp, fans,
-            boost, acBoost, freeSync, maxWatts, controls);
+            boost, acBoost, freeSync, maxWatts, controls, rsr, afmf, antiLag, chill, chillFps, variBright);
     }
 
     /// <summary>A profile as stored text, empty when it changes nothing.</summary>
@@ -263,6 +384,35 @@ internal static class GameProfiles
             parts.Add($"freesync={(freeSync ? "on" : "off")}");
         }
 
+        if (profile.VariBright is { } variBright)
+        {
+            parts.Add($"varibright={(variBright ? "on" : "off")}");
+        }
+
+        if (profile.Rsr is { } rsr)
+        {
+            parts.Add($"rsr={(rsr ? "on" : "off")}");
+        }
+
+        if (profile.Afmf is { } afmf)
+        {
+            parts.Add($"afmf={(afmf ? "on" : "off")}");
+        }
+
+        if (profile.AntiLag is { } antiLag)
+        {
+            parts.Add($"antilag={(antiLag ? "on" : "off")}");
+        }
+
+        if (profile.Chill is { } chill)
+        {
+            parts.Add($"chill={(chill ? "on" : "off")}");
+            if (chill && profile.ChillFps is { } chillFps)
+            {
+                parts.Add($"chillfps={chillFps}");
+            }
+        }
+
         if (profile.MaxWatts is { } watts)
         {
             parts.Add($"watts={watts}");
@@ -277,28 +427,29 @@ internal static class GameProfiles
     }
 
     /// <returns>False when the profile could not be stored.</returns>
-    public static bool Save(Game game, GameProfile profile)
+    public static bool Save(Game game, GameProfile profile, ProfileSlot slot = ProfileSlot.Default)
     {
+        var keyName = SlotKey(game.Key, slot);
         var text = Format(profile);
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(ProfilesKey);
             if (text.Length == 0)
             {
-                key.DeleteValue(game.Key, throwOnMissingValue: false);
-                Cache[game.Key] = GameProfile.None;
+                key.DeleteValue(keyName, throwOnMissingValue: false);
+                Cache[keyName] = GameProfile.None;
             }
             else
             {
-                key.SetValue(game.Key, text, RegistryValueKind.String);
-                Cache[game.Key] = profile;
+                key.SetValue(keyName, text, RegistryValueKind.String);
+                Cache[keyName] = profile;
             }
 
             return true;
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
         {
-            Program.Log($"Could not save the profile for {game.Key}: {ex.Message}");
+            Program.Log($"Could not save the profile for {keyName}: {ex.Message}");
             return false;
         }
     }

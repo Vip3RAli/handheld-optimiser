@@ -18,9 +18,13 @@ internal sealed class FineFans
     private const int QuietUnderLimit = 20;
     private const int FullUnderLimit = 3;
 
-    // At or above this wattage, the fans run at Cool's step at least, as Dynamic does.
+    // At or above these wattages, the fans spin up at a minimum step before the heat arrives.
     private const int HighPowerWatts = 20;
     private const int HighPowerStep = 5;
+    private const int BurstPowerWatts = 28;
+    private const int BurstPowerStep = 7;
+    private const int HeavyBurstWatts = 35;
+    private const int HeavyBurstStep = 8;
 
     // A rise of the power limit this big this fast, or boost turning on, lifts the fans this many steps.
     private const int JumpWatts = 5;
@@ -64,7 +68,15 @@ internal sealed class FineFans
         var floor = 0;
         if (watts is { } power)
         {
-            if (power >= HighPowerWatts)
+            if (power >= HeavyBurstWatts)
+            {
+                floor = HeavyBurstStep;
+            }
+            else if (power >= BurstPowerWatts)
+            {
+                floor = BurstPowerStep;
+            }
+            else if (power >= HighPowerWatts)
             {
                 floor = HighPowerStep;
             }

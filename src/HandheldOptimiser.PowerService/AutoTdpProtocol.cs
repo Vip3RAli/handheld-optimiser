@@ -137,10 +137,12 @@ internal partial class AutoTdpJsonContext : JsonSerializerContext
 /// <param name="ControllerLighting">With set-lighting: one of <see cref="AutoTdpProtocol.LightingModes"/>.</param>
 /// <param name="LightingColour">With set-lighting-colour: one of <see cref="AutoTdpProtocol.LightingColours"/>.</param>
 /// <param name="ScreenStatsLime">With set-screen-stats: true to draw the stats screen on the lime background, false for black.</param>
+/// <param name="DesktopFans">With set-desktop-fans: fan curve applied in Auto mode outside games and full screen.</param>
+/// <param name="FullScreen">With overlay: whether Session 1 is currently in full screen mode.</param>
 internal sealed record AutoTdpRequest(string Command, int TargetFps = 0, int MinWatts = 0, int MaxWatts = 0,
     int TemperatureLimit = 0, int StartWatts = 0, string? GameFolder = null, string? FanCurve = null, int PowerLimit = 0,
     string? ControllerMode = null, bool Temporary = false, bool? CpuBoost = null, string? CpuBoostMode = null,
-    bool? AcBoostBursts = null, string? OverlayLevel = null,
+    bool? AcBoostBursts = null, string? DesktopFans = null, bool? FullScreen = null, string? OverlayLevel = null,
     string? OverlayCorner = null, int ProcessId = 0, string? OverlayLayout = null, bool? ScreenStats = null,
     int? GpuMemory = null, string? Mode = null, string? RadeonFeature = null, bool? RadeonOn = null, int? RadeonValue = null,
     bool? BatteryCare = null, string? PaddleAction = null, string? ControllerLighting = null, string? LightingColour = null,
@@ -185,10 +187,11 @@ internal sealed record AutoTdpRequest(string Command, int TargetFps = 0, int Min
 /// <param name="LightingColour">The thumbstick light ring colour while replacing Armoury Crate, one of <see cref="AutoTdpProtocol.LightingColours"/>.</param>
 /// <param name="ScreenStatsLime">Whether the stats screen is drawn on the lime background, rather than black.</param>
 /// <param name="LearnedWatts">The settled gameplay power limit to remember when the session ends, or null when not enough data.</param>
+/// <param name="DesktopFans">Fan curve used in Auto mode when not in a game or full screen mode.</param>
 internal sealed record AutoTdpStatus(bool Running, double? Fps = null, int? Watts = null, int? Temperature = null,
     string? State = null, string? Error = null, int TargetFps = 0, string? FanCurve = null, int PowerLimit = 0,
     bool Replacing = false, bool ControllerConnected = false, string? ControllerMode = null, bool? CpuBoost = null,
-    string? CpuBoostMode = null, bool AcBoostBursts = false,
+    string? CpuBoostMode = null, bool AcBoostBursts = false, string? DesktopFans = null,
     string? OverlayLevel = null, string? OverlayCorner = null, string? OverlayLayout = null, bool ScreenStats = false,
     int? GpuMemoryNow = null, int? GpuMemoryNext = null, int[]? GpuMemoryOffered = null, string? Mode = null,
     int ManualPowerLimit = 0, string? ManualFans = null, bool? Rsr = null, bool? Afmf = null,
@@ -196,4 +199,4 @@ internal sealed record AutoTdpStatus(bool Running, double? Fps = null, int? Watt
     int? ChillMin = null, int? ChillMax = null, int[]? ChillRange = null, bool? Sharpening = null,
     int? SharpeningStrength = null, int[]? SharpeningRange = null, bool? FreeSync = null, bool? BatteryCare = null,
     string? PaddleAction = null, string? ControllerLighting = null, string? LightingColour = null,
-    bool ScreenStatsLime = true, int? LearnedWatts = null);
+    bool ScreenStatsLime = true, int? LearnedWatts = null, bool? VariBright = null);

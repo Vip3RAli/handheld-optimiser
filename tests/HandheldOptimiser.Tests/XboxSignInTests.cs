@@ -84,6 +84,26 @@ public class XboxSignInTests
         Assert.Null(XboxAccountApi.ParsePicture("not json"));
     }
 
+    [Fact]
+    public void Gamerscore_is_read_from_the_profile_settings()
+    {
+        const string answer = """
+            {"profileUsers":[{"id":"2533270000000001","settings":[
+              {"id":"Gamertag","value":"Player One"},
+              {"id":"Gamerscore","value":"42850"},
+              {"id":"GameDisplayPicRaw","value":"http://images-eds.xboxlive.com/image?url=abc"}]}]}
+            """;
+
+        var profile = XboxAccountApi.ParseProfile(answer);
+        Assert.Equal("https://images-eds.xboxlive.com/image?url=abc", profile.PictureUrl);
+        Assert.Equal(42850, profile.Gamerscore);
+        Assert.Equal(42850, XboxAccountApi.ParseGamerscore(answer));
+
+        Assert.Null(XboxAccountApi.ParseGamerscore("""{"profileUsers":[{"settings":[{"id":"Gamerscore","value":"not-a-number"}]}]}"""));
+        Assert.Null(XboxAccountApi.ParseGamerscore("""{"profileUsers":[{"settings":[{"id":"Gamerscore","value":"-5"}]}]}"""));
+        Assert.Null(XboxAccountApi.ParseGamerscore("not json"));
+    }
+
     private const string TitleHistory = """
         {"xuid":"2533270000000001","titles":[
           {"titleId":"1000000001","pfn":"Studio.OldDungeon_8wekyb3d8bbwe","name":"Old Dungeon","type":"Game","devices":["PC","XboxOne","XboxSeries"],
@@ -137,9 +157,12 @@ public class XboxSignInTests
               {"id":"1","serviceConfigId":"scid","name":"First Steps","progressState":"Achieved",
                "progression":{"requirements":[],"timeUnlocked":"2020-03-31T07:33:25.0370000Z"},
                "isSecret":false,"description":"You took a step.","lockedDescription":"Take a step.","achievementType":"Persistent",
+               "mediaAssets":[{"name":"icon","type":"Icon","url":"http://images-eds.xboxlive.com/ach1.png"}],
                "rewards":[{"value":"10","type":"Gamerscore"}]},
               {"id":"2","name":"Deep Down","progressState":"NotStarted","progression":{"requirements":[],"timeUnlocked":"0001-01-01T00:00:00.0000000Z"},
-               "isSecret":false,"description":"You reached the bottom.","lockedDescription":"Reach the bottom."},
+               "isSecret":false,"description":"You reached the bottom.","lockedDescription":"Reach the bottom.",
+               "mediaAssets":[{"name":"art","type":"Icon","url":"https://images-eds.xboxlive.com/ach2.png"}],
+               "rewards":[{"value":"25","type":"Gamerscore"}]},
               {"id":"3","name":"Halfway","progressState":"InProgress","progression":{"requirements":[],"timeUnlocked":"0001-01-01T00:00:00.0000000Z"},
                "description":"You are halfway."}
             ],"pagingInfo":{"continuationToken":null,"totalRecords":3}}
@@ -152,10 +175,17 @@ public class XboxSignInTests
         Assert.Equal(1, achievements.Unlocked);
         Assert.Equal(new DateTimeOffset(2020, 3, 31, 7, 33, 25, 37, TimeSpan.Zero), achievements.Items[0].UnlockedAt);
         Assert.Equal("You took a step.", achievements.Items[0].Description);
+        Assert.Equal("https://images-eds.xboxlive.com/ach1.png", achievements.Items[0].IconUrl);
+        Assert.Equal(10, achievements.Items[0].Gamerscore);
         Assert.False(achievements.Items[1].Unlocked);
         Assert.Null(achievements.Items[1].UnlockedAt);
         Assert.Equal("Reach the bottom.", achievements.Items[1].Description);
+        Assert.Equal("https://images-eds.xboxlive.com/ach2.png", achievements.Items[1].IconUrl);
+        Assert.True(achievements.Items[1].UsesUnlockedIconWhileLocked);
+        Assert.Equal(25, achievements.Items[1].Gamerscore);
         Assert.Equal("You are halfway.", achievements.Items[2].Description);
+        Assert.Null(achievements.Items[2].IconUrl);
+        Assert.Null(achievements.Items[2].Gamerscore);
 
         Assert.Null(XboxAccountApi.ParseAchievements("xbox:x", """{"achievements":[],"pagingInfo":{"totalRecords":0}}"""));
         Assert.Null(XboxAccountApi.ParseAchievements("xbox:x", "not json"));

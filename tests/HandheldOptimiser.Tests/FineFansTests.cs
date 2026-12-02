@@ -55,8 +55,12 @@ public class FineFansTests
         Assert.Equal(step, new FineFans().Pick(Start, degrees, 10, Top, Limit, boost: false));
 
     [Fact]
-    public void High_power_wants_step_5() =>
+    public void High_power_wants_step_5_and_burst_watts_ramp_higher()
+    {
         Assert.Equal(5, new FineFans().Pick(Start, 50, 21, Top, Limit, boost: false));
+        Assert.Equal(7, new FineFans().Pick(Start, 50, 30, Top, Limit, boost: false));
+        Assert.Equal(8, new FineFans().Pick(Start, 50, 41, Top, Limit, boost: false));
+    }
 
     [Fact]
     public void High_power_floor_uses_absolute_watts_regardless_of_power_cap()

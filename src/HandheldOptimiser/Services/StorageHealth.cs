@@ -22,18 +22,118 @@ public static class StorageHealth
         $v = Get-CimInstance -Namespace root\CIMV2\Security\MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume |
             Where-Object { $_.DriveLetter -eq $env:SystemDrive } | Select-Object -First 1
         if ($v) { Write-Output ("ENC={0}|{1}" -f $v.ProtectionStatus, $v.ConversionStatus) }
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem
+        if ($cs) {
+            Write-Output ("RAM={0}" -f $cs.TotalPhysicalMemory)
+            Write-Output ("PFAUTO={0}" -f $cs.AutomaticManagedPagefile)
+        }
+        $alloc = @(Get-CimInstance -ClassName Win32_PageFileUsage | Measure-Object -Property AllocatedBaseSize -Sum).Sum
+        $max = @(Get-CimInstance -ClassName Win32_PageFileSetting | Measure-Object -Property MaximumSize -Sum).Sum
+        Write-Output ("PFALLOC={0}" -f [int]$alloc)
+        Write-Output ("PFMAX={0}" -f [int]$max)
         """;
 
     public static async Task<IReadOnlyList<HealthCheck>> RunAsync(PowerShellRunner runner, CancellationToken ct)
     {
-        var outcome = await runner.RunScriptAsync(Script, "Read the encryption state", ct, echoScript: false, logOutput: false);
+        var outcome = await runner.RunScriptAsync(Script, "Read the encryption and page file state", ct, echoScript: false, logOutput: false);
+
+        var ramBytes = ParseLong(outcome.OutputLines, "RAM=");
+        var autoManaged = ParseBool(outcome.OutputLines, "PFAUTO=");
+        var allocMb = ParseInt(outcome.OutputLines, "PFALLOC=");
+        var maxMb = ParseInt(outcome.OutputLines, "PFMAX=");
 
         return
         [
             SystemDriveCheck(),
+            PageFileCheck(ramBytes, autoManaged, allocMb, maxMb),
             .. CardChecks(),
             EncryptionCheck(outcome.OutputLines.FirstOrDefault(l => l.StartsWith("ENC=", StringComparison.Ordinal))?["ENC=".Length..])
         ];
+    }
+
+    private static long? ParseLong(IEnumerable<string> lines, string prefix)
+    {
+        var line = lines.FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
+        return line is not null && long.TryParse(line[prefix.Length..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
+    }
+
+    private static int? ParseInt(IEnumerable<string> lines, string prefix)
+    {
+        var line = lines.FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
+        return line is not null && int.TryParse(line[prefix.Length..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
+    }
+
+    private static bool? ParseBool(IEnumerable<string> lines, string prefix)
+    {
+        var line = lines.FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
+        return line is not null && bool.TryParse(line[prefix.Length..].Trim(), out var value)
+            ? value
+            : null;
+    }
+
+    public const long TightRamBytes = 14L * 1024 * 1024 * 1024;
+    public const int MinRecommendedPageFileMb = 8192;
+    public const int MinFixedMaxPageFileMb = 16384;
+
+    /// <summary>
+    /// Checks whether the virtual memory page file is off or too small on a shared-memory handheld (14 GB or
+    /// less visible to Windows, which covers 16 GB handhelds with 2 to 8 GB assigned to the GPU).
+    /// </summary>
+    public static HealthCheck PageFileCheck(long? usableRamBytes, bool? autoManaged, int? allocatedMb, int? maxMb)
+    {
+        const string name = $"{Group} Virtual memory (page file)";
+
+        if (usableRamBytes is null && autoManaged is null && allocatedMb is null)
+        {
+            return new HealthCheck { Name = name, Detail = "Windows did not say", Status = HealthStatus.Unknown };
+        }
+
+        if (allocatedMb == 0 && autoManaged == false)
+        {
+            return new HealthCheck
+            {
+                Name = name,
+                Summary = "Off",
+                Detail = "Windows has no page file. Games can close with \"out of memory\" errors.",
+                Advice = "Turn on \"Set a larger page file (16 GB minimum)\" under Maintenance & backup > Storage, or let Windows manage it.",
+                Status = HealthStatus.Warning
+            };
+        }
+
+        var allocGb = (allocatedMb ?? 0) / 1024.0;
+        var summary = allocatedMb is > 0 ? string.Create(CultureInfo.InvariantCulture, $"{allocGb:0.#} GB") : "Auto";
+
+        if (usableRamBytes is <= TightRamBytes
+            && (allocatedMb is < MinRecommendedPageFileMb || (autoManaged == false && maxMb is > 0 and < MinFixedMaxPageFileMb)))
+        {
+            return new HealthCheck
+            {
+                Name = name,
+                Summary = summary,
+                Detail = string.Create(CultureInfo.InvariantCulture,
+                    $"{allocGb:0.#} GB allocated with {usableRamBytes.Value / (1024.0 * 1024 * 1024):0.#} GB RAM available to Windows. On a 16 GB handheld sharing memory with the GPU, a small page file can cause crashes or stutters in modern games."),
+                Advice = "Use the opt-in \"Set a larger page file (16 GB minimum)\" tweak under Maintenance & backup > Storage.",
+                Status = HealthStatus.Warning
+            };
+        }
+
+        var detail = autoManaged == true
+            ? string.Create(CultureInfo.InvariantCulture, $"Auto-managed by Windows ({allocGb:0.#} GB allocated).")
+            : maxMb is > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"{allocGb:0.#} GB allocated, up to {maxMb.Value / 1024.0:0.#} GB.")
+                : string.Create(CultureInfo.InvariantCulture, $"{allocGb:0.#} GB allocated.");
+
+        return new HealthCheck
+        {
+            Name = name,
+            Summary = summary,
+            Detail = detail,
+            Status = HealthStatus.Good
+        };
     }
 
     /// <summary>

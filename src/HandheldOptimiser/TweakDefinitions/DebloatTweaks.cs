@@ -68,16 +68,16 @@ public static class DebloatTweaks
         RequiresReboot = true,
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "DoNotShowFeedbackNotifications", 1, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection", "AllowTelemetry", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo", "DisabledByGroupPolicy", 1, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod", 0, RegistryValueKind.DWord),
+            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "DoNotShowFeedbackNotifications", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection", "AllowTelemetry", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo", "DisabledByGroupPolicy", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
 
             // Service start types. 4 = disabled, and the snapshot captures the original so revert is exact.
-            new(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Services\DiagTrack", "Start", 4, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Services\dmwappushservice", "Start", 4, RegistryValueKind.DWord)
+            new(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Services\DiagTrack", "Start", 4, RegistryValueKind.DWord, RegistryDefault.Of(2)),
+            new(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Services\dmwappushservice", "Start", 4, RegistryValueKind.DWord, RegistryDefault.Of(3))
         ],
         ScriptDetect = async (ctx, ct) =>
         {
@@ -169,6 +169,15 @@ public static class DebloatTweaks
             return outcome.Succeeded
                 ? TweakResult.Ok("debloat.telemetry", "Telemetry tasks restored.")
                 : TweakResult.Fail("debloat.telemetry", "Some telemetry tasks could not be turned back on. The console has the detail.");
+        },
+        PopulateDefaultRollback = (_, journal, _) =>
+        {
+            foreach (var task in TelemetryTasks)
+            {
+                journal.CapturedState[$"task.{task}"] = "Ready";
+            }
+
+            return Task.CompletedTask;
         }
     };
 
@@ -183,11 +192,11 @@ public static class DebloatTweaks
         Risk = RiskLevel.Safe,
         RegistryValues =
         [
-            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Search", "CortanaConsent", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, @"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, SearchPolicy, "DisableWebSearch", 1, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, SearchPolicy, "ConnectedSearchUseWeb", 0, RegistryValueKind.DWord)
+            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Search", "CortanaConsent", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.CurrentUser, @"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.LocalMachine, SearchPolicy, "DisableWebSearch", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.LocalMachine, SearchPolicy, "ConnectedSearchUseWeb", 0, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 
@@ -201,10 +210,10 @@ public static class DebloatTweaks
         Risk = RiskLevel.Safe,
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, SearchPolicy, "AllowCortana", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, @"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "ShowCopilotButton", 0, RegistryValueKind.DWord)
+            new(RegistryRoot.LocalMachine, SearchPolicy, "AllowCortana", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.CurrentUser, @"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "ShowCopilotButton", 0, RegistryValueKind.DWord, RegistryDefault.Of(1))
         ]
     };
 
@@ -291,17 +300,27 @@ public static class DebloatTweaks
             return outcome.Succeeded
                 ? TweakResult.Ok("debloat.windows_ai", "The Windows AI service starts by itself again.")
                 : TweakResult.Fail("debloat.windows_ai", "The Windows AI service could not be restored. The console has the detail.");
+        },
+        PopulateDefaultRollback = (ctx, journal, _) =>
+        {
+            if (ctx.Registry.ReadValue(RegistryRoot.LocalMachine, AiServiceKey, "Start") is not null)
+            {
+                journal.CapturedState[AiServiceStart] = "2";
+                journal.CapturedState[AiServiceDelayed] = "0";
+            }
+
+            return Task.CompletedTask;
         }
     };
 
     private static readonly RegistryValueSpec[] WindowsAiPolicies =
     [
-        new(RegistryRoot.LocalMachine, WindowsAiPolicy, "AllowRecallEnablement", 0, RegistryValueKind.DWord),
-        new(RegistryRoot.LocalMachine, WindowsAiPolicy, "TurnOffSavingSnapshots", 1, RegistryValueKind.DWord),
-        new(RegistryRoot.LocalMachine, WindowsAiPolicy, "DisableAIDataAnalysis", 1, RegistryValueKind.DWord),
-        new(RegistryRoot.LocalMachine, WindowsAiPolicy, "DisableClickToDo", 1, RegistryValueKind.DWord),
-        new(RegistryRoot.CurrentUser, WindowsAiPolicy, "DisableAIDataAnalysis", 1, RegistryValueKind.DWord),
-        new(RegistryRoot.CurrentUser, WindowsAiPolicy, "DisableClickToDo", 1, RegistryValueKind.DWord)
+        new(RegistryRoot.LocalMachine, WindowsAiPolicy, "AllowRecallEnablement", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+        new(RegistryRoot.LocalMachine, WindowsAiPolicy, "TurnOffSavingSnapshots", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+        new(RegistryRoot.LocalMachine, WindowsAiPolicy, "DisableAIDataAnalysis", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+        new(RegistryRoot.LocalMachine, WindowsAiPolicy, "DisableClickToDo", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+        new(RegistryRoot.CurrentUser, WindowsAiPolicy, "DisableAIDataAnalysis", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+        new(RegistryRoot.CurrentUser, WindowsAiPolicy, "DisableClickToDo", 1, RegistryValueKind.DWord, RegistryDefault.Absent)
     ];
 
     /// <summary>
@@ -324,16 +343,16 @@ public static class DebloatTweaks
         Risk = RiskLevel.Safe,
         RegistryValues =
         [
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SilentInstalledAppsEnabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SystemPaneSuggestionsEnabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "PreInstalledAppsEnabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "OemPreInstalledAppsEnabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-338388Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-338389Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-353698Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "FeatureManagementEnabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, CloudContent, "DisableWindowsConsumerFeatures", 1, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, CloudContent, "DisableCloudOptimizedContent", 1, RegistryValueKind.DWord)
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SilentInstalledAppsEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SystemPaneSuggestionsEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "PreInstalledAppsEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "OemPreInstalledAppsEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-338388Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-338389Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-353698Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "FeatureManagementEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.LocalMachine, CloudContent, "DisableWindowsConsumerFeatures", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.LocalMachine, CloudContent, "DisableCloudOptimizedContent", 1, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 
@@ -351,24 +370,24 @@ public static class DebloatTweaks
         [
             // The pop-ups: suggested notifications, backup reminders, phone linking, account prompts
             // and tips. None is in a key that Windows guards against other programs.
-            new(RegistryRoot.CurrentUser, Notifications + @"\Windows.SystemToast.Suggested", "Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, Notifications + @"\Windows.SystemToast.BackupReminder", "Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Mobility", "OptedIn", 0, RegistryValueKind.DWord),
+            new(RegistryRoot.CurrentUser, Notifications + @"\Windows.SystemToast.Suggested", "Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.CurrentUser, Notifications + @"\Windows.SystemToast.BackupReminder", "Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Mobility", "OptedIn", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
             new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\SystemSettings\AccountNotifications",
-                "EnableAccountNotifications", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SoftLandingEnabled", 0, RegistryValueKind.DWord),
+                "EnableAccountNotifications", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SoftLandingEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
 
-            new(RegistryRoot.CurrentUser, ExplorerAdvanced, "Start_IrisRecommendations", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ExplorerAdvanced, "Start_AccountNotifications", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ExplorerAdvanced, "ShowSyncProviderNotifications", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-338393Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-353694Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-353696Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-310093Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-338387Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "RotatingLockScreenOverlayEnabled", 0, RegistryValueKind.DWord),
+            new(RegistryRoot.CurrentUser, ExplorerAdvanced, "Start_IrisRecommendations", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ExplorerAdvanced, "Start_AccountNotifications", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ExplorerAdvanced, "ShowSyncProviderNotifications", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-338393Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-353694Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-353696Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-310093Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-338387Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "RotatingLockScreenOverlayEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
             new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement",
-                "ScoobeSystemSettingEnabled", 0, RegistryValueKind.DWord)
+                "ScoobeSystemSettingEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1))
         ]
     };
 
@@ -376,6 +395,10 @@ public static class DebloatTweaks
     public const string WidgetsPackage = "MicrosoftWindows.Client.WebExperience";
     private const string WidgetsFamily = "MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy";
     private const string WidgetsStoreId = "9MSSGKG348SP";
+
+    private static readonly RegistryValueSpec WidgetsLegacyPolicy = new(
+        RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0,
+        RegistryValueKind.DWord, RegistryDefault.Absent);
 
     /// <summary>
     /// Removes the Widgets app for this user, because Windows leaves no setting to write. A driver
@@ -397,10 +420,7 @@ public static class DebloatTweaks
         Risk = RiskLevel.Safe,
         // Nothing is written here any more. The policy stays listed so that undo data from a version
         // that did write it, on a Windows that allowed it, can still be put back.
-        ScriptRegistryValues =
-        [
-            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, RegistryValueKind.DWord)
-        ],
+        ScriptRegistryValues = [WidgetsLegacyPolicy],
         ScriptDetect = async (ctx, ct) =>
         {
             // Nothing is printed when the question itself fails, so a broken package service reads as
@@ -502,6 +522,11 @@ public static class DebloatTweaks
                 : TweakResult.Fail(
                     "debloat.widgets",
                     "Widgets could not be put back. Install \"Windows Web Experience Pack\" from the Microsoft Store.");
+        },
+        PopulateDefaultRollback = (_, journal, _) =>
+        {
+            journal.RegistrySnapshots.Add(WidgetsLegacyPolicy.DefaultValue!.ToSnapshot(WidgetsLegacyPolicy));
+            return Task.CompletedTask;
         }
     };
 
@@ -531,8 +556,8 @@ public static class DebloatTweaks
             "which is just this tweak.",
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, EdgePolicy, "StartupBoostEnabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, EdgePolicy, "BackgroundModeEnabled", 0, RegistryValueKind.DWord)
+            new(RegistryRoot.LocalMachine, EdgePolicy, "StartupBoostEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.LocalMachine, EdgePolicy, "BackgroundModeEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 
@@ -547,13 +572,13 @@ public static class DebloatTweaks
         Risk = RiskLevel.Safe,
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, SystemPolicy, "EnableActivityFeed", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, SystemPolicy, "PublishUserActivities", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, SystemPolicy, "UploadUserActivities", 0, RegistryValueKind.DWord),
+            new(RegistryRoot.LocalMachine, SystemPolicy, "EnableActivityFeed", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.LocalMachine, SystemPolicy, "PublishUserActivities", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.LocalMachine, SystemPolicy, "UploadUserActivities", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
             new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Privacy",
-                "TailoredExperiencesWithDiagnosticDataEnabled", 0, RegistryValueKind.DWord),
+                "TailoredExperiencesWithDiagnosticDataEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
             new(RegistryRoot.CurrentUser, @"Software\Policies\Microsoft\Windows\CloudContent",
-                "DisableTailoredExperiencesWithDiagnosticData", 1, RegistryValueKind.DWord)
+                "DisableTailoredExperiencesWithDiagnosticData", 1, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 
@@ -573,9 +598,9 @@ public static class DebloatTweaks
         RegistryValues =
         [
             new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting",
-                "Disabled", 1, RegistryValueKind.DWord),
+                "Disabled", 1, RegistryValueKind.DWord, RegistryDefault.Absent),
             new(RegistryRoot.LocalMachine, @"SOFTWARE\Microsoft\Windows\Windows Error Reporting",
-                "Disabled", 1, RegistryValueKind.DWord)
+                "Disabled", 1, RegistryValueKind.DWord, RegistryDefault.Of(0))
         ]
     };
 
@@ -602,7 +627,7 @@ public static class DebloatTweaks
         RegistryValues =
         [
             new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\OneDrive",
-                "DisableFileSyncNGSC", 1, RegistryValueKind.DWord)
+                "DisableFileSyncNGSC", 1, RegistryValueKind.DWord, RegistryDefault.Absent)
         ],
         ScriptApply = async (ctx, _, ct) =>
         {
@@ -639,10 +664,10 @@ public static class DebloatTweaks
         [
             new(RegistryRoot.CurrentUser,
                 @"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications",
-                "GlobalUserDisabled", 1, RegistryValueKind.DWord),
+                "GlobalUserDisabled", 1, RegistryValueKind.DWord, RegistryDefault.Of(0)),
             new(RegistryRoot.CurrentUser,
                 @"Software\Microsoft\Windows\CurrentVersion\Search",
-                "BackgroundAppGlobalToggle", 0, RegistryValueKind.DWord)
+                "BackgroundAppGlobalToggle", 0, RegistryValueKind.DWord, RegistryDefault.Of(1))
         ]
     };
 
@@ -713,10 +738,10 @@ public static class DebloatTweaks
         Risk = RiskLevel.Safe,
         RegistryValues =
         [
-            new(RegistryRoot.CurrentUser, ContentDelivery, "RotatingLockScreenEnabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "RotatingLockScreenOverlayEnabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-338387Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, CloudContent, "DisableWindowsSpotlightFeatures", 1, RegistryValueKind.DWord)
+            new(RegistryRoot.CurrentUser, ContentDelivery, "RotatingLockScreenEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "RotatingLockScreenOverlayEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, ContentDelivery, "SubscribedContent-338387Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.LocalMachine, CloudContent, "DisableWindowsSpotlightFeatures", 1, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 
@@ -795,6 +820,21 @@ public static class DebloatTweaks
             return outcome.Succeeded
                 ? TweakResult.Ok("debloat.amd_telemetry", "AMD telemetry restored.")
                 : TweakResult.Fail("debloat.amd_telemetry", "Could not restore AMD telemetry. The console has the detail.");
+        },
+        PopulateDefaultRollback = async (ctx, journal, ct) =>
+        {
+            var found = await FindAmdTelemetryAsync(ctx, ct);
+            foreach (var item in found.Where(f => f.Off))
+            {
+                if (item.Kind == "svc" && IsAllowedAmdService(item.Name))
+                {
+                    journal.CapturedState[$"{AmdServicePrefix}{item.Name}"] = "Automatic";
+                }
+                else if (item.Kind == "task" && IsAllowedAmdTask(item.Name))
+                {
+                    journal.CapturedState[$"{AmdTaskPrefix}{item.Name}"] = "Ready";
+                }
+            }
         }
     };
 
@@ -881,7 +921,7 @@ public static class DebloatTweaks
     }
 
     private static readonly RegistryValueSpec EdgeUpdateBlockPolicy =
-        new(RegistryRoot.LocalMachine, @"SOFTWARE\Microsoft\EdgeUpdate", "DoNotUpdateToEdgeWithChromium", 1, RegistryValueKind.DWord);
+        new(RegistryRoot.LocalMachine, @"SOFTWARE\Microsoft\EdgeUpdate", "DoNotUpdateToEdgeWithChromium", 1, RegistryValueKind.DWord, RegistryDefault.Absent);
 
     public static Tweak UninstallEdge => new()
     {
@@ -991,6 +1031,12 @@ public static class DebloatTweaks
             return outcome.Succeeded
                 ? TweakResult.Ok("debloat.edge_uninstall", "Microsoft Edge reinstalled.")
                 : TweakResult.Fail("debloat.edge_uninstall", "Could not reinstall Edge via winget. You can install it manually from microsoft.com/edge.");
+        },
+        PopulateDefaultRollback = (_, journal, _) =>
+        {
+            journal.CapturedState["edge.uninstalled"] = "1";
+            journal.RegistrySnapshots.Add(EdgeUpdateBlockPolicy.DefaultValue!.ToSnapshot(EdgeUpdateBlockPolicy));
+            return Task.CompletedTask;
         }
     };
 }

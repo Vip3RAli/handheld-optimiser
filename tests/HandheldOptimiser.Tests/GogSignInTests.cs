@@ -131,8 +131,8 @@ public class GogSignInTests
     {
         const string answer = """
             {"total_count":3,"limit":1000,"items":[
-              {"achievement_id":"1","achievement_key":"FirstBlood","visible":true,"name":"First blood","description":"Win a fight.","date_unlocked":"2025-03-01T10:20:30+0000"},
-              {"achievement_id":"2","achievement_key":"Backstab","visible":false,"name":"Just the tip","description":"Perform 3 backstabs.","date_unlocked":null},
+              {"achievement_id":"1","achievement_key":"FirstBlood","visible":true,"name":"First blood","description":"Win a fight.","date_unlocked":"2025-03-01T10:20:30+0000","image_url_unlocked":"https://images.gog.com/u1.png","image_url_locked":"https://images.gog.com/l1.png"},
+              {"achievement_id":"2","achievement_key":"Backstab","visible":false,"name":"Just the tip","description":"Perform 3 backstabs.","date_unlocked":null,"image_url_unlocked":"http://images.gog.com/u2.png","image_url_locked":"https://images.gog.com/l2.png"},
               {"achievement_id":"3","achievement_key":"Campaign","visible":true,"name":"Here we go","description":"Start the campaign.","date_unlocked":null}
             ],"achievements_mode":"all_visible"}
             """;
@@ -145,6 +145,12 @@ public class GogSignInTests
         var first = achievements.Items.Single(i => i.Id == "FirstBlood");
         Assert.True(first.Unlocked);
         Assert.Equal(new DateTimeOffset(2025, 3, 1, 10, 20, 30, TimeSpan.Zero), first.UnlockedAt);
+        Assert.Equal("https://images.gog.com/u1.png", first.IconUrl);
+        Assert.Equal("https://images.gog.com/l1.png", first.LockedIconUrl);
+        var second = achievements.Items.Single(i => i.Id == "Backstab");
+        Assert.Equal("https://images.gog.com/u2.png", second.IconUrl);
+        Assert.Equal("https://images.gog.com/l2.png", second.LockedIconUrl);
+        Assert.Equal("https://images.gog.com/l2.png", second.DisplayIconUrl);
     }
 
     [Fact]

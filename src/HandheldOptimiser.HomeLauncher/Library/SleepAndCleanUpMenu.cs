@@ -48,15 +48,19 @@ internal sealed class SleepAndCleanUpMenu
         view.GameModeSetting.Click += (_, _) => Toggle(() => LibrarySettings.GameMode = !LibrarySettings.GameMode);
         view.WindowsGameModeSetting.Click += (_, _) => Toggle(() => LibrarySettings.WindowsGameMode = SettingSteps.Step(LibrarySettings.WindowsGameMode, 1));
         view.StopAmdRecordingSetting.Click += (_, _) => Toggle(() => LibrarySettings.StopAmdRecording = !LibrarySettings.StopAmdRecording);
+        view.PurgeStandbyMemorySetting.Click += (_, _) => Toggle(() => LibrarySettings.PurgeStandbyMemory = !LibrarySettings.PurgeStandbyMemory);
+        view.BoostGamePrioritySetting.Click += (_, _) => Toggle(() => LibrarySettings.BoostGamePriority = !LibrarySettings.BoostGamePriority);
         view.AppsToCloseGroup.Click += (_, _) => OpenAppsToClose();
         view.ReopenSetting.Click += (_, _) => Toggle(() => LibrarySettings.ReopenApps = !LibrarySettings.ReopenApps);
         view.AutoTdpSetting.Click += (_, _) => StepAutoTdp(1);
         view.AutoTdpTemperatureSetting.Click += (_, _) => StepAutoTdpTemperature(1);
         view.AutoTdpWattsSetting.Click += (_, _) => StepAutoTdpWatts(1);
+        view.AutoTdpChillSetting.Click += (_, _) => Toggle(() => LibrarySettings.AutoTdpChillCap = !LibrarySettings.AutoTdpChillCap);
         view.FanCurveSetting.Click += (_, _) => StepFanCurve(1);
         view.CpuBoostSetting.Click += (_, _) => StepCpuBoost(1);
         view.AcBoostSetting.Click += (_, _) => StepAcBoost();
         view.FreeSyncSetting.Click += (_, _) => StepFreeSync();
+        view.VariBrightSetting.Click += (_, _) => StepVariBright();
         view.StoreClosingSetting.Click += (_, _) => StepStoreClosing(1);
         view.StoreStartupItem.Click += (_, _) => OpenStartup(view.StoreStartupItem);
         view.QuickResumeSetting.Click += (_, _) => ToggleQuickResume();
@@ -169,6 +173,8 @@ internal sealed class SleepAndCleanUpMenu
             _ => "Off"
         };
         view.StopAmdRecordingSetting.Tag = SettingSteps.OnOff(LibrarySettings.StopAmdRecording);
+        view.PurgeStandbyMemorySetting.Tag = SettingSteps.OnOff(LibrarySettings.PurgeStandbyMemory);
+        view.BoostGamePrioritySetting.Tag = SettingSteps.OnOff(LibrarySettings.BoostGamePriority);
         view.AppsToCloseGroup.Tag = BackgroundApps.Choices().Count(c => c.Close) is var chosen and > 0 ? chosen.ToString() : "None";
 
         view.ReopenSetting.Tag = SettingSteps.OnOff(LibrarySettings.ReopenApps);
@@ -183,6 +189,7 @@ internal sealed class SleepAndCleanUpMenu
         view.AutoTdpSetting.Tag = LibrarySettings.AutoTdpFps is var fps and > 0 ? $"{fps} fps" : "Off";
         view.AutoTdpTemperatureSetting.Tag = $"{LibrarySettings.AutoTdpTemperature} °C";
         view.AutoTdpWattsSetting.Tag = $"{LibrarySettings.AutoTdpMaxWatts} W";
+        view.AutoTdpChillSetting.Tag = SettingSteps.OnOff(LibrarySettings.AutoTdpChillCap);
         view.FanCurveSetting.Tag = AutoTdp.FanName(LibrarySettings.FanCurve);
         RefreshPowerServiceRows();
     }
@@ -196,9 +203,11 @@ internal sealed class SleepAndCleanUpMenu
             view.CpuBoostSetting.IsEnabled = false;
             view.AcBoostSetting.IsEnabled = false;
             view.FreeSyncSetting.IsEnabled = false;
+            view.VariBrightSetting.IsEnabled = false;
             view.CpuBoostSetting.Tag = fallback;
             view.AcBoostSetting.Tag = fallback;
             view.FreeSyncSetting.Tag = fallback;
+            view.VariBrightSetting.Tag = fallback;
             return;
         }
 
@@ -210,6 +219,9 @@ internal sealed class SleepAndCleanUpMenu
 
         view.FreeSyncSetting.IsEnabled = status.FreeSync is not null;
         view.FreeSyncSetting.Tag = status.FreeSync is { } freeSync ? SettingSteps.OnOff(freeSync) : "Not available";
+
+        view.VariBrightSetting.IsEnabled = status.VariBright is not null;
+        view.VariBrightSetting.Tag = status.VariBright is { } variBright ? SettingSteps.OnOff(variBright) : "Not available";
     }
 
     private async Task RefreshPowerServiceAsync()
@@ -261,6 +273,16 @@ internal sealed class SleepAndCleanUpMenu
         }
 
         _ = ApplyPowerServiceAsync(() => AutoTdp.SetFreeSyncAsync(!current));
+    }
+
+    private void StepVariBright()
+    {
+        if (_powerStatus is not { VariBright: { } current })
+        {
+            return;
+        }
+
+        _ = ApplyPowerServiceAsync(() => AutoTdp.SetVariBrightAsync(!current));
     }
 
     private async Task ApplyPowerServiceAsync(Func<Task<AutoTdpStatus?>> apply)
@@ -343,6 +365,10 @@ internal sealed class SleepAndCleanUpMenu
         {
             StepAutoTdpWatts(step);
         }
+        else if (ReferenceEquals(row, view.AutoTdpChillSetting))
+        {
+            Toggle(() => LibrarySettings.AutoTdpChillCap = !LibrarySettings.AutoTdpChillCap);
+        }
         else if (ReferenceEquals(row, view.FanCurveSetting))
         {
             StepFanCurve(step);
@@ -359,6 +385,10 @@ internal sealed class SleepAndCleanUpMenu
         {
             StepFreeSync();
         }
+        else if (ReferenceEquals(row, view.VariBrightSetting))
+        {
+            StepVariBright();
+        }
         else if (ReferenceEquals(row, view.GameModeSetting))
         {
             Toggle(() => LibrarySettings.GameMode = !LibrarySettings.GameMode);
@@ -366,6 +396,14 @@ internal sealed class SleepAndCleanUpMenu
         else if (ReferenceEquals(row, view.StopAmdRecordingSetting))
         {
             Toggle(() => LibrarySettings.StopAmdRecording = !LibrarySettings.StopAmdRecording);
+        }
+        else if (ReferenceEquals(row, view.PurgeStandbyMemorySetting))
+        {
+            Toggle(() => LibrarySettings.PurgeStandbyMemory = !LibrarySettings.PurgeStandbyMemory);
+        }
+        else if (ReferenceEquals(row, view.BoostGamePrioritySetting))
+        {
+            Toggle(() => LibrarySettings.BoostGamePriority = !LibrarySettings.BoostGamePriority);
         }
         else if (ReferenceEquals(row, view.ReopenSetting))
         {

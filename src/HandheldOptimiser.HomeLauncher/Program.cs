@@ -105,6 +105,10 @@ internal static class Program
             return 0;
         }
 
+        // Windows starts the home app as Xbox mode begins, whichever home app is chosen, so this is where
+        // the pointer is kept from freezing there.
+        Library.PointerTrail.KeepPointerMoving();
+
         var (target, customPath, customArgs) = ReadSettings();
 
         // Opens the library whatever the saved choice, for a desktop shortcut, for testing, or when the
@@ -199,7 +203,8 @@ internal static class Program
             change = new Library.RadeonSettings.Change(name, on, number);
         }
 
-        var is3DChange = change is not null && change.Value.Name != PowerService.RadeonState.FreeSyncName;
+        var isDisplayChange = change is { Name: PowerService.RadeonState.FreeSyncName or PowerService.RadeonState.VariBrightName };
+        var is3DChange = change is not null && !isDisplayChange;
         if (Library.RadeonSettings.Apply(change, includeFreeSync: !is3DChange) is not { } state)
         {
             return 1;

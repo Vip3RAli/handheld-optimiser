@@ -34,6 +34,22 @@ internal static class PowerLimits
         acBoostEnabled && controllerState is null or AutoTdpState.Waiting;
 
     /// <summary>
+    /// Computes the power envelope currently desired given AC boost state, power source, and thermal margin.
+    /// </summary>
+    public static PowerEnvelope DesiredEnvelope(int watts, bool acBoostEnabled, AutoTdpState? controllerState,
+        bool onBattery, int? temperature, int temperatureLimit) =>
+        Envelope(watts, AllowAcBoost(acBoostEnabled, controllerState), onBattery, temperature, temperatureLimit);
+
+    /// <summary>
+    /// Returns the active slow burst wattage while AC boost bursts are firing, so the fan controller ramps
+    /// for 28 to 43 W bursts even when the sustained SPL floor is lower.
+    /// </summary>
+    public static int? EffectiveFanWatts(int? watts, PowerEnvelope? envelope) =>
+        watts is { } baseWatts && envelope is { } active && active.Slow > baseWatts
+            ? active.Slow
+            : watts;
+
+    /// <summary>
     /// Computes SPL/sPPT/fPPT limits. Flat by default, on battery, or near the temperature limit; when
     /// plugged in with <paramref name="allowAcBoost"/> and thermal headroom, grants ASUS-style short bursts
     /// up to 43 W slow / 53 W fast for faster shader compilation and level loads.

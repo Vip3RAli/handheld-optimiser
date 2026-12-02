@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.Win32;
 using HandheldOptimiser.Models;
 using HandheldOptimiser.Services;
@@ -18,8 +19,123 @@ public static class StorageTweaks
         Disable8dot3Names,
         ReservedStorage,
         SmallCrashDumps,
+        PageFileSizing,
         DeviceEncryption
     ];
+
+    private const string MemoryManagementKey = @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
+    private const string PagingFilesValue = "PagingFiles";
+    public const int PageFileInitialMb = 16384;
+    public const int PageFileMaximumMb = 32768;
+    public const long PageFileMinFreeBytes = 24L * 1024 * 1024 * 1024;
+
+    public static Tweak PageFileSizing => CreatePageFileTweak();
+
+    public static Tweak CreatePageFileTweak(
+        Func<(long FreeBytes, long ExistingPageFileBytes)>? getSpace = null,
+        string? systemDrive = null)
+    {
+        var drive = string.IsNullOrWhiteSpace(systemDrive)
+            ? (Environment.GetEnvironmentVariable("SystemDrive") ?? "C:").TrimEnd('\\')
+            : systemDrive.TrimEnd('\\');
+        var desiredEntry = $@"{drive}\pagefile.sys {PageFileInitialMb} {PageFileMaximumMb}";
+        var spec = new RegistryValueSpec(
+            RegistryRoot.LocalMachine,
+            MemoryManagementKey,
+            PagingFilesValue,
+            new[] { desiredEntry },
+            RegistryValueKind.MultiString,
+            RegistryDefault.Of(new[] { @"?:\pagefile.sys" }, RegistryValueKind.MultiString));
+
+        var readSpace = getSpace ?? (() => ReadDriveSpace(drive));
+
+        return new()
+        {
+            Id = "storage.pagefile",
+            Name = "Set a larger page file (16 GB minimum)",
+            Description =
+                "Sets Windows' virtual memory page file to 16 GB minimum (up to 32 GB) on the system drive. " +
+                "Prevents out-of-memory crashes and streaming stutters in Unreal Engine 5 and AAA games on 16 GB handhelds.",
+            Category = TweakCategory.Storage,
+            Risk = RiskLevel.Moderate,
+            RequiresReboot = true,
+            IncludeInOneClick = false,
+            Warning =
+                "Reserves 16 GB of SSD space on the system drive (and up to 32 GB under heavy memory load). " +
+                "Needs at least 24 GB free. Undo to return to Windows' automatic page file sizing.",
+            ScriptRegistryValues = [spec],
+
+            ScriptDetectIsQuick = true,
+            ScriptDetect = (ctx, _) =>
+            {
+                var current = ctx.Registry.ReadValue(RegistryRoot.LocalMachine, MemoryManagementKey, PagingFilesValue);
+                return Task.FromResult(IsPageFileApplied(current, desiredEntry) ? TweakState.Applied : TweakState.NotApplied);
+            },
+
+            ScriptApply = (ctx, journal, _) =>
+            {
+                var current = ctx.Registry.ReadValue(RegistryRoot.LocalMachine, MemoryManagementKey, PagingFilesValue);
+                if (IsPageFileApplied(current, desiredEntry))
+                {
+                    return Task.FromResult(TweakResult.NoChange("storage.pagefile"));
+                }
+
+                var (freeBytes, existingPageFileBytes) = readSpace();
+                var effectiveFree = freeBytes + existingPageFileBytes;
+                if (effectiveFree < PageFileMinFreeBytes)
+                {
+                    var freeGb = effectiveFree / (1024.0 * 1024 * 1024);
+                    return Task.FromResult(TweakResult.Fail(
+                        "storage.pagefile",
+                        $"Only {freeGb:0.0} GB is available on {drive} (including the current page file). " +
+                        "At least 24 GB is needed before setting a 16 GB minimum page file."));
+                }
+
+                var snapshot = ctx.Registry.WriteValue(spec);
+                if (snapshot is null)
+                {
+                    return Task.FromResult(TweakResult.Fail(
+                        "storage.pagefile",
+                        "Could not write the page file setting. The console has the detail."));
+                }
+
+                journal.RegistrySnapshots.Add(snapshot);
+                return Task.FromResult(TweakResult.Ok(
+                    "storage.pagefile",
+                    "Page file set to 16 GB minimum (up to 32 GB). Restart to apply.",
+                    rebootRequired: true));
+            },
+
+            PopulateDefaultRollback = (_, journal, _) =>
+            {
+                journal.RegistrySnapshots.Add(spec.DefaultValue!.ToSnapshot(spec));
+                return Task.CompletedTask;
+            }
+        };
+    }
+
+    internal static bool IsPageFileApplied(object? raw, string desiredEntry) =>
+        raw is string[] entries && entries.Any(e => string.Equals(e.Trim(), desiredEntry, StringComparison.OrdinalIgnoreCase));
+
+    private static (long FreeBytes, long ExistingPageFileBytes) ReadDriveSpace(string drive)
+    {
+        try
+        {
+            var free = new DriveInfo(drive + "\\").AvailableFreeSpace;
+            var pageFilePath = drive + @"\pagefile.sys";
+            long existing = 0;
+            if (File.Exists(pageFilePath))
+            {
+                existing = new FileInfo(pageFilePath).Length;
+            }
+
+            return (free, existing);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return (0, 0);
+        }
+    }
 
     public static Tweak DeviceEncryption => new()
     {
@@ -80,6 +196,12 @@ public static class StorageTweaks
                     "Settings is open at Device encryption. Turn it on there, which also saves the recovery key to your Microsoft account.")
                 : TweakResult.Fail("storage.deviceencryption",
                     "Could not open Settings. Turn Device encryption on in Settings, Privacy & security."));
+        },
+
+        PopulateDefaultRollback = (_, journal, _) =>
+        {
+            journal.CapturedState["bitlocker.state"] = "Enabled";
+            return Task.CompletedTask;
         }
     };
 
@@ -134,7 +256,7 @@ public static class StorageTweaks
         RegistryValues =
         [
             new(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Control\CrashControl",
-                "CrashDumpEnabled", 3, RegistryValueKind.DWord)
+                "CrashDumpEnabled", 3, RegistryValueKind.DWord, RegistryDefault.Of(7))
         ]
     };
 
@@ -188,7 +310,7 @@ public static class StorageTweaks
         RegistryValues =
         [
             new(RegistryRoot.LocalMachine, FileSystemKey, "NtfsDisableLastAccessUpdate",
-                unchecked((int)0x80000001), RegistryValueKind.DWord)
+                unchecked((int)0x80000001), RegistryValueKind.DWord, RegistryDefault.Of(unchecked((int)0x80000002)))
         ]
     };
 
@@ -208,7 +330,7 @@ public static class StorageTweaks
             "short names are kept.",
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, FileSystemKey, "NtfsDisable8dot3NameCreation", 1, RegistryValueKind.DWord)
+            new(RegistryRoot.LocalMachine, FileSystemKey, "NtfsDisable8dot3NameCreation", 1, RegistryValueKind.DWord, RegistryDefault.Of(2))
         ]
     };
 
@@ -269,6 +391,12 @@ public static class StorageTweaks
             return outcome.Succeeded
                 ? TweakResult.Ok("storage.reserved", "Reserved storage turned back on.")
                 : TweakResult.Fail("storage.reserved", "Windows would not turn reserved storage back on. The console has the detail.");
+        },
+
+        PopulateDefaultRollback = (_, journal, _) =>
+        {
+            journal.CapturedState["reserved.state"] = "Enabled";
+            return Task.CompletedTask;
         }
     };
 }

@@ -76,11 +76,15 @@ The other pages:
 Windows 11's full screen experience normally opens the Xbox app. Handheld Optimiser can open its own game library there, or Steam Big Picture, Armoury Crate SE or any other launcher.
 
 <p align="center">
-  <img src="docs/game-library.jpg" alt="The game library with the Games, Apps and Not installed tabs, a row of game covers and the selected game's artwork as the background" width="900">
+  <img src="docs/game-library-grid.png" alt="The game library's Grid layout: two rows of game covers, each marked with its store, over the selected game's artwork" width="900">
 </p>
 
 <p align="center">
-  <img src="docs/game-library-old-school.jpg" alt="The game library's Old School layout: a list of categories above a stack of large staggered game cards, like the Xbox 360 dashboard" width="900">
+  <img src="docs/game-library-row.png" alt="The game library's Row layout: one row of game covers under the top bar, with the artwork filling the screen behind it" width="900">
+</p>
+
+<p align="center">
+  <img src="docs/game-library-NXE.png" alt="The game library's NXE layout: a list of categories above a stack of large staggered game cards, like the Xbox 360 dashboard" width="900">
 </p>
 
 1. Open **Full screen** and choose **Handheld Optimiser library** or **Another launcher**.
@@ -93,7 +97,7 @@ The library finds installed games from **Steam**, **Xbox / PC Game Pass**, **Epi
 
 | Feature | What it does |
 |---|---|
-| **Layouts** | A grid, a row like a console's home screen, or **Old School**: big staggered cards under a list of categories. Choose one under **Settings > Library display > What it shows**. |
+| **Layouts** | A grid, a row like a console's home screen, or **NXE**: big staggered cards under a list of categories. Choose one under **Settings > Look & Layout > Layout**. |
 | **Tabs** | Games, Favourites, one per store, Apps and Not installed. **LB / RB** move along them and on to the settings and power buttons. |
 | **Artwork** | Wide artwork, covers and icons from SteamGridDB with your own free key, for games outside Steam and for apps such as Chrome. |
 | **Quick actions** (**X**) | Favourite or hide a game, set its game profile, launch arguments or artwork. |

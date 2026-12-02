@@ -174,8 +174,28 @@ public sealed partial class TweakItemViewModel : ObservableObject, ITile
             }
         }
 
+        var useDefaultFallback = false;
+        if (!turningOn && !_engine.HasUndoDataFor(Tweak) && _engine.CanRevertToDefault(Tweak))
+        {
+            var confirmed = await _shell.ConfirmAsync(
+                "Restore Windows default",
+                $"No undo data was recorded for \"{Tweak.Name}\", because it was not applied by this app.\n\n" +
+                "Handheld Optimiser can restore the standard Windows default instead.",
+                "Restore default");
+
+            if (!confirmed)
+            {
+                SyncToggleToState();
+                return;
+            }
+
+            useDefaultFallback = true;
+        }
+
         await _shell.RunExclusiveAsync(
-            turningOn ? $"Applying {Tweak.Name}" : $"Reverting {Tweak.Name}",
+            turningOn ? $"Applying {Tweak.Name}"
+                : useDefaultFallback ? $"Restoring default for {Tweak.Name}"
+                : $"Reverting {Tweak.Name}",
             async (progress, ct) =>
             {
                 IsWorking = true;
@@ -198,7 +218,7 @@ public sealed partial class TweakItemViewModel : ObservableObject, ITile
                     }
                     else
                     {
-                        var result = await _engine.RevertAsync(Tweak, ct);
+                        var result = await _engine.RevertAsync(Tweak, ct, useDefaultIfMissing: useDefaultFallback);
 
                         if (result.Status == ResultStatus.Blocked)
                         {

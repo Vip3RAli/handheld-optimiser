@@ -191,4 +191,59 @@ internal static class AllyCommands
     /// <summary>How long to wait before looking for the controller again: 2 seconds, doubling, up to 30.</summary>
     public static TimeSpan RetryDelay(int attempt) =>
         TimeSpan.FromSeconds(attempt >= 4 ? 30 : 2 << Math.Max(attempt, 0));
+
+    /// <summary>
+    /// Detects sleep/standby resume even in Modern Standby (S0ix), where the monotonic clock freezes and only
+    /// wall-clock UTC advances across sleep.
+    /// </summary>
+    public static bool SleepElapsed(DateTime previousWallUtc, DateTime nowWallUtc, DateTime previousMonotonic,
+        DateTime nowMonotonic) =>
+        nowMonotonic - previousMonotonic > TimeSpan.FromSeconds(15)
+        || nowWallUtc - previousWallUtc > TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Tracks delayed controller mode/lighting re-applies after boot, reconnect, or wake so the Ally MCU does
+    /// not fall back to default cycling when firmware initialization finishes a few seconds later.
+    /// </summary>
+    internal sealed class LightingReapplySchedule
+    {
+        private static readonly TimeSpan DeduplicateWindow = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan[] ConnectOffsets = [TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(8)];
+        private static readonly TimeSpan[] WakeOffsets = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(9)];
+
+        private readonly List<DateTime> _deadlines = [];
+
+        public void ScheduleConnect(DateTime now) => Add(now, ConnectOffsets);
+
+        public void ScheduleWake(DateTime now) => Add(now, WakeOffsets);
+
+        public void Clear() => _deadlines.Clear();
+
+        public bool TakeDue(DateTime now)
+        {
+            var due = false;
+            for (var i = _deadlines.Count - 1; i >= 0; i--)
+            {
+                if (_deadlines[i] <= now)
+                {
+                    _deadlines.RemoveAt(i);
+                    due = true;
+                }
+            }
+
+            return due;
+        }
+
+        private void Add(DateTime now, TimeSpan[] offsets)
+        {
+            foreach (var offset in offsets)
+            {
+                var target = now + offset;
+                if (!_deadlines.Any(existing => (existing - target).Duration() < DeduplicateWindow))
+                {
+                    _deadlines.Add(target);
+                }
+            }
+        }
+    }
 }

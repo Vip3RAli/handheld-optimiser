@@ -137,6 +137,7 @@ internal sealed partial class AutoTdpService
                     AutoTdpProtocol.SetScreenStats => SetScreenStats(request),
                     AutoTdpProtocol.SetMode => SetMode(request, client),
                     AutoTdpProtocol.SetAcBoost => SetAcBoostBursts(request),
+                    AutoTdpProtocol.SetDesktopFans => SetDesktopFans(request),
                     AutoTdpProtocol.Overlay => OverlayStatus(request),
                     _ => _error is not null ? new AutoTdpStatus(false, Error: _error) : _last
                 };
@@ -200,6 +201,7 @@ internal sealed partial class AutoTdpService
             [AutoTdpProtocol.SetBoost] = new((request, last, _) => CpuBoost.Answer(request, last)),
             [AutoTdpProtocol.SetBatteryCare] = new((request, last, _) => _batteryCare.Answer(request, last), KeepsAwake: true),
             [AutoTdpProtocol.SetRadeon] = new((request, last, _) => _radeon.Answer(request, last), KeepsAwake: true),
+            [AutoTdpProtocol.PurgeStandbyMemory] = new((_, last, _) => StandbyMemory.Answer(last)),
             [AutoTdpProtocol.StartMusic] = new((_, last, _) => StartMusic(last)),
             [AutoTdpProtocol.GpuMemoryRequest] = gpuMemory,
             [AutoTdpProtocol.SetGpuMemory] = gpuMemory,

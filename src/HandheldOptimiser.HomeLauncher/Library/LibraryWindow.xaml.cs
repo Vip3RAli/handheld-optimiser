@@ -83,7 +83,8 @@ public partial class LibraryWindow : Window, ILibraryHost
         _grid = new TileGrid(Tiles, _state, _layouts);
 
         _notices = new NoticePresenter { Panel = (NoticePanel, NoticePanelText), InFront = () => IsActive };
-        _backdrop = new BackdropPresenter(BackdropFront, BackdropBack, _state, _options, _navigation, () => _layouts.IsBrowsing);
+        _backdrop = new BackdropPresenter(BackdropFront, BackdropBack, BackdropVideo, BackdropVideoShade, _state, _options, _navigation, () => _layouts.IsBrowsing,
+            new TrailerProgressUi(TrailerDownloadPill, TrailerDownloadText, TrailerDownloadTrack, TrailerDownloadFill));
         _menu = new MenuPresenter(Menu, _navigation, _notices, () => _layouts.IsOldSchool, () => RestoreFocus());
         _search = new SearchPresenter(TopBar, _navigation, _state, _options, () => new WindowInteropHelper(this).Handle,
             ShowFound, ApplyFilter, leaving => RestoreFocus(leaving), IsTopBarButton);
@@ -120,6 +121,7 @@ public partial class LibraryWindow : Window, ILibraryHost
             });
         var accounts = _accounts = new AccountsMenu(Menu, _menu, _notices, _state, _continue, _signIn, _owned);
         accounts.SignedOut += () => _ = _topBar.ShowAccountAsync();
+        accounts.AccountUpdated += () => _ = _topBar.ShowAccountAsync(forceRefresh: true);
         _gameActions = new GameActionsMenu(Menu, _menu, _notices, _state, _options, _artwork, _backdrop, _continue, this) { Installs = _installs };
         _settings = new SettingsMenu(Menu, _menu, _notices, _state, _options, _backdrop, _artwork, _topBar, _continue, HintBar, this);
         _ = new AddProgramMenu(Menu, _menu, _notices, _state, this);
@@ -185,6 +187,7 @@ public partial class LibraryWindow : Window, ILibraryHost
         Closed += (_, _) => _play.StopWatchingForeground();
         Closed += (_, _) => _steamInstalls.Stop();
         Closed += (_, _) => _installs.Stop();
+        Closed += (_, _) => _backdrop.Clear();
         Closed += (_, _) => CancelWorkingSetTrim();
 
         // Scan on load, not only on activation: Windows can start the home app without giving it focus.
@@ -276,6 +279,7 @@ public partial class LibraryWindow : Window, ILibraryHost
         }
 
         _topBar.Refresh();
+        _ = _topBar.ShowAccountAsync();
         _ = _topBar.CheckForUpdateAsync();
 
         if (DateTime.UtcNow - _state.LastScan > RescanAfter)
@@ -776,29 +780,6 @@ public partial class LibraryWindow : Window, ILibraryHost
         GamesHeading.Visibility = !_layouts.IsOldSchool && !_layouts.IsBrowsing
             && _state.Tiles.Count > 0 && LibrarySettings.SectionTitles ? Visibility.Visible : Visibility.Collapsed;
         Resources["StoreBadgeVisibility"] = LibrarySettings.StoreBadge ? Visibility.Visible : Visibility.Collapsed;
-
-        CentreRow();
-    }
-
-    /// <summary>
-    /// Puts the row in the middle of the room above the deals when nothing is shown below it, which left the screen
-    /// looking empty under a row at the top (2026-11-16). With Game Details on the details fill that room, and the
-    /// other layouts are as they were. A margin, since the page in its scroll viewer always starts at the top.
-    /// </summary>
-    private void CentreRow()
-    {
-        var top = 0d;
-        if (_layouts.IsRow && !_options.ContinueInfo && Scroller.ViewportHeight > 0)
-        {
-            // What the page needs, not the height it is stretched to.
-            var content = Page.DesiredSize.Height - Page.Margin.Top - Page.Margin.Bottom;
-            top = Math.Max(0, Math.Floor((Scroller.ViewportHeight - content) / 2));
-        }
-
-        if (Math.Abs(Page.Margin.Top - top) >= 1)
-        {
-            Page.Margin = new Thickness(Page.Margin.Left, top, Page.Margin.Right, Page.Margin.Bottom);
-        }
     }
 
     /// <summary>Whether an element is one of the top bar's buttons the d-pad goes along.</summary>
@@ -840,6 +821,7 @@ public partial class LibraryWindow : Window, ILibraryHost
         _clock.Stop();
         _oldSchool.DisplayOff = true;
         _oldSchool.UpdateRenderMode();
+        _backdrop.Clear();
         _deals.Drift();
     }
 
@@ -850,6 +832,7 @@ public partial class LibraryWindow : Window, ILibraryHost
         _clock.Start();
         _oldSchool.DisplayOff = false;
         _oldSchool.UpdateRenderMode();
+        _backdrop.Reload();
         _deals.Drift();
         _topBar.Refresh();
     }
@@ -916,9 +899,13 @@ public partial class LibraryWindow : Window, ILibraryHost
 
     void ILibraryHost.OldSchoolLookChanged() => _oldSchool.UpdateLook();
 
+    void ILibraryHost.BackgroundChanged() => _oldSchool.UpdateRenderMode();
+
     void ILibraryHost.ResumeGame(GameSession session) => _play.ResumeGame(session);
 
     Task ILibraryHost.CloseGameAsync(GameSession session) => _play.CloseGameAsync(session);
 
     bool ILibraryHost.IsPaused(GameTile tile) => _play.IsPaused(tile);
+
+    void ILibraryHost.RefreshAccount(bool force) => _ = _topBar.ShowAccountAsync(force);
 }

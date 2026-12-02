@@ -18,7 +18,8 @@ public static class FullScreenTweaks
         HomeAppRegistration.GamingConfigurationKey,
         HomeAppRegistration.HomeAppValue,
         HomeAppRegistration.AppUserModelId,
-        RegistryValueKind.String);
+        RegistryValueKind.String,
+        RegistryDefault.Absent);
 
     public static IReadOnlyList<Tweak> All =>
     [
@@ -107,6 +108,12 @@ public static class FullScreenTweaks
             return await HomeAppRegistration.UnregisterAsync(ctx, ct)
                 ? TweakResult.Ok(HomeAppId, "Removed from the home app list.")
                 : TweakResult.Fail(HomeAppId, "Could not remove the home app registration. The console has the detail.");
+        },
+        PopulateDefaultRollback = (_, journal, _) =>
+        {
+            journal.CapturedState[RegisteredByUs] = "1";
+            journal.RegistrySnapshots.Add(HomeAppSetting.DefaultValue!.ToSnapshot(HomeAppSetting));
+            return Task.CompletedTask;
         }
     };
 
@@ -123,7 +130,7 @@ public static class FullScreenTweaks
         RegistryValues =
         [
             new(RegistryRoot.CurrentUser, HomeAppRegistration.GamingConfigurationKey,
-                HomeAppRegistration.StartupValue, 1, RegistryValueKind.DWord)
+                HomeAppRegistration.StartupValue, 1, RegistryValueKind.DWord, RegistryDefault.Of(0))
         ]
     };
 }

@@ -185,16 +185,28 @@ internal static partial class AutoTdp
     public static async Task<AutoTdpStatus?> SetRadeonAsync(string feature, bool on) =>
         ServiceRunning() ? await SendAsync(new AutoTdpRequest(AutoTdpProtocol.SetRadeon, RadeonFeature: feature, RadeonOn: on)) : null;
 
+    /// <summary>Sets a Radeon ADLX numeric value through the power service.</summary>
+    public static async Task<AutoTdpStatus?> SetRadeonValueAsync(string feature, int value) =>
+        ServiceRunning() ? await SendAsync(new AutoTdpRequest(AutoTdpProtocol.SetRadeon, RadeonFeature: feature, RadeonValue: value)) : null;
+
     /// <summary>Sets AMD FreeSync (VRR) through the power service.</summary>
     public static Task<AutoTdpStatus?> SetFreeSyncAsync(bool on) =>
         SetRadeonAsync(RadeonState.FreeSyncName, on);
+
+    /// <summary>Sets AMD Vari-Bright through the power service.</summary>
+    public static Task<AutoTdpStatus?> SetVariBrightAsync(bool on) =>
+        SetRadeonAsync(RadeonState.VariBrightName, on);
+
+    /// <summary>Asks the power service to purge Windows' standby memory list when it is running.</summary>
+    public static async Task<AutoTdpStatus?> PurgeStandbyMemoryAsync() =>
+        ServiceRunning() ? await SendAsync(new AutoTdpRequest(AutoTdpProtocol.PurgeStandbyMemory)) : null;
 
     /// <summary>
     /// For the overlay, each second: the frame rate of the program in front, with the power limit, the
     /// temperature and the overlay's level and corner, or null when TDP Engine does not answer.
     /// </summary>
-    public static Task<AutoTdpStatus?> OverlayAsync(int processId) =>
-        SendAsync(new AutoTdpRequest(AutoTdpProtocol.Overlay, ProcessId: processId));
+    public static Task<AutoTdpStatus?> OverlayAsync(int processId, bool? fullScreen = null) =>
+        SendAsync(new AutoTdpRequest(AutoTdpProtocol.Overlay, ProcessId: processId, FullScreen: fullScreen));
 
     /// <summary>Puts the controller in a mode; with <paramref name="temporary"/>, without saving it.</summary>
     /// <returns>The status, its Error a notice when the mode could not be sent, or null when TDP Engine did not answer.</returns>

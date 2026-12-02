@@ -1,6 +1,13 @@
+using System.IO;
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Threading;
 using HandheldOptimiser.PowerService;
+using MusicFields = HandheldOptimiser.PowerService.AutoTdpProtocol.Music.Fields;
+using MusicProto = HandheldOptimiser.PowerService.AutoTdpProtocol.Music;
 
 namespace HandheldOptimiser.HomeLauncher.Library;
 
@@ -30,6 +37,12 @@ internal static class ScreenStatsApp
 
     // Seconds between looks at the Wi-Fi, which changes slowly and costs more to ask than the rest.
     private const int WifiEvery = 10;
+
+    // Seconds between polls to YouTube Music when running.
+    private const int MusicEvery = 2;
+
+    // Seconds between rescanning a slideshow folder for newly added or removed photos.
+    private static readonly TimeSpan FolderRescanEvery = TimeSpan.FromSeconds(30);
 
     public static void Run()
     {
@@ -61,6 +74,16 @@ internal static class ScreenStatsApp
         var undocked = 0;
         (int? Quality, string? Name) wifi = (null, null);
         var wifiAge = WifiEvery;
+
+        string? slideFolder = null;
+        List<string> slideFiles = [];
+        var slideIndex = 0;
+        var lastSlideAdvance = DateTime.UtcNow;
+        var lastFolderScan = DateTime.MinValue;
+
+        var musicAge = MusicEvery;
+        var musicPolling = false;
+        StatsMusic? currentMusic = null;
 
         // Hidden while locked, or while a monitor is plugged in but the panel cannot be had, it can wait for
         // hours, so its memory is handed back once as it hides, as the library does behind a game. The next
@@ -108,7 +131,8 @@ internal static class ScreenStatsApp
             try
             {
                 var process = OverlayReadings.ForegroundProcess();
-                var status = await AutoTdp.OverlayAsync(process);
+                var fullScreen = Native.IsFullScreenExperience() || OverlayReadings.IsD3DFullScreen();
+                var status = await AutoTdp.OverlayAsync(process, fullScreen);
                 if (status is null)
                 {
                     if (++misses >= MissesToEnd)
@@ -161,9 +185,80 @@ internal static class ScreenStatsApp
                 }
 
                 var reading = readings.Read(status) with { Fps = fps.Add(process, status.Fps) };
-                var header = new StatsHeader(reading.Battery, reading.Charging, status.BatteryCare == true, wifi.Quality, wifi.Name);
-                window.SetLime(status.ScreenStatsLime);
-                window.ShowReadings(ScreenStatsLayout.Tiles(reading, status.Running ? status.TargetFps : 0), header, DateTime.Now);
+                var header = new StatsHeader(reading.Battery, reading.Charging, status.BatteryCare == true,
+                    wifi.Quality, wifi.Name, reading.MemoryUsedGb, reading.MemoryTotalGb, status.Mode, status.Running);
+
+                DockedHudBackgroundKind bgKind;
+                string? photoPath;
+                string? folderPath;
+                int slideSeconds;
+                int dimPercent;
+                bool blur;
+                bool showNowPlaying;
+                using (LibrarySettings.ReadOnce())
+                {
+                    bgKind = LibrarySettings.DockedHudBackground;
+                    photoPath = LibrarySettings.DockedHudPhotoPath;
+                    folderPath = LibrarySettings.DockedHudFolderPath;
+                    slideSeconds = LibrarySettings.DockedHudSlideSeconds;
+                    dimPercent = LibrarySettings.DockedHudDim;
+                    blur = LibrarySettings.DockedHudBlur;
+                    showNowPlaying = LibrarySettings.DockedHudNowPlaying;
+                }
+
+                string? activePhoto = null;
+                if (bgKind == DockedHudBackgroundKind.Photo)
+                {
+                    activePhoto = photoPath;
+                }
+                else if (bgKind == DockedHudBackgroundKind.Slideshow)
+                {
+                    var nowUtc = DateTime.UtcNow;
+                    if (!string.Equals(slideFolder, folderPath, StringComparison.OrdinalIgnoreCase)
+                        || nowUtc - lastFolderScan >= FolderRescanEvery)
+                    {
+                        var folderChanged = !string.Equals(slideFolder, folderPath, StringComparison.OrdinalIgnoreCase);
+                        slideFolder = folderPath;
+                        lastFolderScan = nowUtc;
+                        slideFiles = ScanPhotos(folderPath);
+                        if (folderChanged)
+                        {
+                            slideIndex = 0;
+                            lastSlideAdvance = nowUtc;
+                        }
+                    }
+
+                    if (slideFiles.Count > 1 && (nowUtc - lastSlideAdvance).TotalSeconds >= slideSeconds)
+                    {
+                        slideIndex = (slideIndex + 1) % slideFiles.Count;
+                        lastSlideAdvance = nowUtc;
+                    }
+
+                    activePhoto = ScreenStatsLayout.PickSlide(slideFiles, slideIndex);
+                }
+
+                if (!showNowPlaying)
+                {
+                    currentMusic = null;
+                }
+                else if (++musicAge >= MusicEvery && !musicPolling)
+                {
+                    musicAge = 0;
+                    musicPolling = true;
+                    _ = PollMusicAsync().ContinueWith(task =>
+                    {
+                        app.Dispatcher.BeginInvoke(() =>
+                        {
+                            musicPolling = false;
+                            currentMusic = task.IsCompletedSuccessfully ? task.Result : null;
+                            window.ShowMusic(currentMusic);
+                        });
+                    }, TaskScheduler.Default);
+                }
+
+                window.SetBackdrop(activePhoto, dimPercent, blur);
+                window.ShowMusic(showNowPlaying ? currentMusic : null);
+                window.ShowReadings(ScreenStatsLayout.Tiles(reading, status.Running ? status.TargetFps : 0, status.Mode), header, DateTime.Now);
                 window.ShowOn(bounds);
                 guard.Keep(bounds);
             }
@@ -186,6 +281,77 @@ internal static class ScreenStatsApp
         {
             // Whatever ended it, the player gets their screens back.
             panel.PutBack();
+        }
+    }
+
+    private static List<string> ScanPhotos(string? folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
+        {
+            return [];
+        }
+
+        try
+        {
+            return Directory.EnumerateFiles(folderPath)
+                .Where(ScreenStatsLayout.IsPhotoFile)
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private static async Task<StatsMusic?> PollMusicAsync()
+    {
+        try
+        {
+            if (!Mutex.TryOpenExisting(MusicProto.MutexName, out var musicMutex))
+            {
+                return null;
+            }
+
+            musicMutex.Dispose();
+        }
+        catch
+        {
+            return null;
+        }
+
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", MusicProto.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            using var connectCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
+            await pipe.ConnectAsync(connectCts.Token);
+
+            var request = Encoding.UTF8.GetBytes($"{{\"{MusicFields.Command}\":\"{MusicProto.State}\"}}\n");
+            using var ioCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(600));
+            await pipe.WriteAsync(request, ioCts.Token);
+            await pipe.FlushAsync(ioCts.Token);
+
+            using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            var line = await reader.ReadLineAsync(ioCts.Token);
+            if (string.IsNullOrWhiteSpace(line) || JsonNode.Parse(line) is not JsonObject obj)
+            {
+                return null;
+            }
+
+            var playing = obj[MusicFields.Playing]?.GetValue<bool>() == true;
+            var title = obj[MusicFields.Title]?.GetValue<string>()?.Trim();
+            if (!playing || string.IsNullOrWhiteSpace(title))
+            {
+                return null;
+            }
+
+            var artist = obj[MusicFields.Artist]?.GetValue<string>()?.Trim() ?? string.Empty;
+            var art = obj[MusicFields.Art]?.GetValue<string>()?.Trim();
+            return new StatsMusic(title, artist, art, true);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 }

@@ -27,16 +27,6 @@ public partial class LibraryWindow
             Scroller.SizeChanged += (_, _) => _continue.Update();
             Scroller.SizeChanged += (_, _) => _oldSchool.FitCategories();
 
-            // The row stays in the middle as the deals come and go below it, or the screen changes.
-            Scroller.SizeChanged += (_, _) => CentreRow();
-            Page.SizeChanged += (_, e) =>
-            {
-                if (e.HeightChanged)
-                {
-                    CentreRow();
-                }
-            };
-
             // The pictures of the games that are not installed follow what is on screen.
             Scroller.ScrollChanged += _input.OnGridScrolled;
         }

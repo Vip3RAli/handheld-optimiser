@@ -29,6 +29,8 @@ internal sealed class GameSession
     private readonly CancellationTokenSource _stop = new();
     private readonly string? _folder;
     private readonly Lazy<string?> _antiCheat;
+    private readonly HashSet<int> _boostedPids = [];
+    private bool _loggedPriorityBoost;
     private DateTime? _endedAt;
 
     // The paused processes and the time not played, guarded by _gate: pausing runs off the UI thread,
@@ -456,6 +458,23 @@ internal sealed class GameSession
 
                     // Looked for now, so the first press of the home button does not wait for it.
                     _ = Task.Run(() => AntiCheat);
+                }
+
+                if (LibrarySettings.BoostGamePriority)
+                {
+                    var unboosted = running.Select(p => p.Id).Where(_boostedPids.Add).ToList();
+                    if (unboosted.Count > 0)
+                    {
+                        var boosted = await Task.Run(() =>
+                            GameProcessPriority.ShouldBoost(folder, AntiCheat)
+                                ? GameProcessPriority.BoostProcesses(unboosted)
+                                : 0, cancel);
+                        if (boosted > 0 && !_loggedPriorityBoost)
+                        {
+                            _loggedPriorityBoost = true;
+                            Program.Log($"Boosted CPU priority and disabled Efficiency Mode for {boosted} process(es) of {Game.Key}");
+                        }
+                    }
                 }
 
                 await WaitForAnyExitAsync(running, cancel);

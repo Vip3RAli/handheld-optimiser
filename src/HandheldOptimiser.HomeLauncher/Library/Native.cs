@@ -32,6 +32,8 @@ internal static partial class Native
     [LibraryImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
     public static partial uint XInputGetState(uint userIndex, out XInputState state);
 
+    public static bool IsOnBattery() => GetSystemPowerStatus(out var status) && status.AcLineStatus == 0;
+
     [LibraryImport("user32.dll", EntryPoint = "PrivateExtractIconsW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial uint PrivateExtractIcons(string file, int index, int cx, int cy,
         out nint icon, out uint iconId, uint count, uint flags);

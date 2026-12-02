@@ -1,21 +1,24 @@
 using System.Globalization;
+using System.IO;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using Path = System.Windows.Shapes.Path;
 
 namespace HandheldOptimiser.HomeLauncher.Library;
 
 /// <summary>
-/// The stats screen's window: it fills the handheld's panel with the time, a row of badges (Wi-Fi, battery,
-/// Battery Care) and six tiles, each an icon, a name, a big value and a thin line that fills with it. It is
-/// drawn at 1280 by 720 and scaled to the panel, whatever its size and scaling. It never takes the keyboard or
-/// the controller from the game, and is not in the taskbar or Alt+Tab. Built in code: the NXE lime of the
-/// library's Console space look with its circles held still, dark glass tiles with hairlines, and one jade
-/// accent, the same as TDP Engine's widget.
+/// The stats screen's window: it fills the handheld's panel with the time, a row of badges (Power mode, RAM,
+/// Wi-Fi, battery, Battery Care), an optional Now Playing music strip, and six tiles, each an icon, a name,
+/// a big value and a thin line that fills with it. It is drawn at 1280 by 720 and scaled to the panel,
+/// whatever its size and scaling. It never takes the keyboard or the controller from the game, and is not in
+/// the taskbar or Alt+Tab.
 /// </summary>
 internal sealed partial class ScreenStatsWindow : Window
 {
@@ -29,16 +32,20 @@ internal sealed partial class ScreenStatsWindow : Window
 
     // A hairline: thinner than a pixel of the 720p drawing, so it reads as a faint, exact rule.
     private const double Hairline = 0.5;
+    private const double TileWidth = (ScreenStatsLayout.PanelWidth - 96) / 3.0;
 
     // The battery's picture: how wide its inside is when full.
     private const double BatteryInside = 27;
+
+    private static readonly HttpClient ArtHttp = HttpClients.Create(TimeSpan.FromSeconds(10), useCookies: false, addUserAgent: true);
 
     // Names and the clock in a geometric face, values in a fixed width one so digits do not shift as they change.
     private static readonly FontFamily Geometric = new("Bahnschrift, Segoe UI");
     private static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
 
-    // Dark glass over the lime, dark enough for grey words and the jade to read on it.
-    private static readonly Brush CardFill = Frozen(Color.FromArgb(0xA6, 0x0C, 0x14, 0x06));
+    // Dark translucent glass over black or a custom photo.
+    private static readonly Brush WindowFill = Frozen(Color.FromRgb(0x08, 0x0A, 0x0D));
+    private static readonly Brush CardFill = Frozen(Color.FromArgb(0xB8, 0x0C, 0x10, 0x16));
     private static readonly Brush CardEdge = Frozen(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
     private static readonly Brush Rule = Frozen(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
     private static readonly Brush Track = Frozen(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
@@ -50,13 +57,38 @@ internal sealed partial class ScreenStatsWindow : Window
     private static readonly Brush ValueBrush = Frozen(Color.FromRgb(0xF3, 0xF4, 0xF6));
     private static readonly Brush UnitBrush = Frozen(Color.FromRgb(0x6B, 0x72, 0x80));
 
-    // Words straight on the lime, outside the tiles: white, a little softened.
-    private static readonly Brush OnLime = Frozen(Color.FromRgb(0xF4, 0xFA, 0xE8));
+    // Words outside the tiles: crisp off-white with a subtle shadow on dark backgrounds, dark ink on light backgrounds.
+    private static readonly Brush SoftWhite = Frozen(Color.FromRgb(0xEB, 0xEF, 0xF5));
+    private static readonly Brush DarkInk = Frozen(Color.FromRgb(0x11, 0x18, 0x27));
+    private static readonly Brush DarkSoftInk = Frozen(Color.FromRgb(0x1F, 0x29, 0x37));
+    private static readonly Brush DarkRule = Frozen(Color.FromArgb(0x38, 0x00, 0x00, 0x00));
+    private static readonly Brush LightBgCardFill = Frozen(Color.FromArgb(0xD4, 0x0A, 0x0E, 0x14));
+    private static readonly Brush LightBgCardEdge = Frozen(Color.FromArgb(0x40, 0x00, 0x00, 0x00));
+    private static readonly Brush LightBgLabelBrush = Frozen(Color.FromRgb(0xD1, 0xD5, 0xDB));
+    private static readonly Brush LightBgUnitBrush = Frozen(Color.FromRgb(0xB4, 0xBC, 0xC8));
     private static readonly Brush WarmBrush = Frozen(Color.FromRgb(0xFB, 0xBF, 0x24));
     private static readonly Brush HotBrush = Frozen(Color.FromRgb(0xF8, 0x71, 0x71));
 
+    private static readonly BlurEffect SoftBlur = FrozenEffect(new BlurEffect { Radius = 18 });
+    private static readonly DropShadowEffect ClockShadow = FrozenEffect(new DropShadowEffect
+    {
+        BlurRadius = 12,
+        ShadowDepth = 2,
+        Opacity = 0.75,
+        Color = Colors.Black
+    });
+    private static readonly DropShadowEffect LightClockShadow = FrozenEffect(new DropShadowEffect
+    {
+        BlurRadius = 10,
+        ShadowDepth = 0,
+        Opacity = 0.7,
+        Color = Colors.White
+    });
+    private static readonly Brush TopVignetteBrush = FrozenGradient(
+        Color.FromArgb(0xA6, 0x00, 0x00, 0x00), Color.FromArgb(0x00, 0x00, 0x00, 0x00), 0.34);
+
     // The icons, each drawn in a 24 by 24 square with a thin line. One for each tile, in the tiles' order:
-    // a target, a bolt, a thermometer, a chip, a pulse and a graphics card.
+    // a target, a bolt, a thermometer, a chip, a graphics card and a memory stick.
     private static readonly Geometry[] TileIcons =
     [
         Outline(new EllipseGeometry(new Point(12, 12), 8, 8), new EllipseGeometry(new Point(12, 12), 3, 3),
@@ -66,32 +98,59 @@ internal sealed partial class ScreenStatsWindow : Window
             new EllipseGeometry(new Point(12, 17), 1.6, 1.6)),
         Outline(new RectangleGeometry(new Rect(5.5, 5.5, 13, 13), 2, 2), new RectangleGeometry(new Rect(9.5, 9.5, 5, 5), 0.8, 0.8),
             Geometry.Parse("M9,2 V5.5 M15,2 V5.5 M9,18.5 V22 M15,18.5 V22 M2,9 H5.5 M2,15 H5.5 M18.5,9 H22 M18.5,15 H22")),
-        Outline(Geometry.Parse("M1.5,12 H7 L9.5,4.5 L14.5,19.5 L17,12 H22.5")),
         Outline(new RectangleGeometry(new Rect(4.5, 6.5, 18, 10.5), 2, 2), new EllipseGeometry(new Point(16, 11.75), 3, 3),
-            Geometry.Parse("M1.5,4.5 V20 M7,20 H13 M8.5,10 V13.5"))
+            Geometry.Parse("M1.5,4.5 V20 M7,20 H13 M8.5,10 V13.5")),
+        Outline(new RectangleGeometry(new Rect(3, 6.5, 18, 11), 2, 2),
+            Geometry.Parse("M7.5,10 V14 M12,10 V14 M16.5,10 V14 M7.5,6.5 V4.5 M12,6.5 V4.5 M16.5,6.5 V4.5 M7.5,17.5 V19.5 M12,17.5 V19.5 M16.5,17.5 V19.5"))
     ];
 
     private static readonly Geometry BoltIcon = TileIcons[1];
     private static readonly Geometry ShieldIcon = Outline(
         Geometry.Parse("M12,2.5 L19.5,5.5 V11 C19.5,16 16,19.8 12,21.5 C8,19.8 4.5,16 4.5,11 V5.5 Z M8.8,11.8 L11.2,14.2 L15.4,9.6"));
+    private static readonly Geometry MusicIcon = Outline(
+        Geometry.Parse("M9.5,17.5 V6 L18.5,4 V15.5"),
+        new EllipseGeometry(new Point(7.5, 17.5), 2.2, 1.8),
+        new EllipseGeometry(new Point(16.5, 15.5), 2.2, 1.8));
 
     private readonly TextBlock _clock = Text(Geometric, 128, FontWeights.Light, ValueBrush);
-    private readonly TextBlock _period = Text(Geometric, 30, FontWeights.SemiBold, OnLime);
-    private readonly TextBlock _date = Text(Geometric, 21, FontWeights.SemiBold, OnLime);
+    private readonly TextBlock _period = Text(Geometric, 30, FontWeights.SemiBold, SoftWhite);
+    private readonly TextBlock _date = Text(Geometric, 21, FontWeights.SemiBold, SoftWhite);
 
     private readonly Rectangle[] _wifiBars = new Rectangle[4];
-    private readonly TextBlock _wifiName = Text(Mono, 17, FontWeights.Normal, ValueBrush);
     private readonly Border _wifiBadge;
     private readonly Border _batteryFill = new() { CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Path _batteryBolt = Glyph(BoltIcon, Jade, 18);
+    private readonly Path _batteryCareIcon = Glyph(ShieldIcon, Jade, 18);
     private readonly TextBlock _batteryText = Text(Mono, 17, FontWeights.Normal, ValueBrush);
     private readonly Border _batteryBadge;
-    private readonly Border _careBadge;
+
+    private readonly Image _musicArt = new() { Stretch = Stretch.UniformToFill };
+    private readonly Path _musicArtFallback = Glyph(MusicIcon, Jade, 44);
+    private readonly TextBlock _musicTitle = Text(Geometric, 28, FontWeights.SemiBold, ValueBrush);
+    private readonly TextBlock _musicArtist = Text(Geometric, 19, FontWeights.Normal, LabelBrush);
+    private readonly Border _musicStrip;
 
     private readonly TileParts[] _tiles = new TileParts[6];
+    private readonly Border _headerRule = new() { Height = Hairline, Margin = new Thickness(32, 0, 32, 0), VerticalAlignment = VerticalAlignment.Bottom, Background = Rule };
 
-    // The lime and its circles, behind everything.
-    private readonly Grid _lime = new();
+    private readonly Image _photoImage = new()
+    {
+        Stretch = Stretch.UniformToFill,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        Visibility = Visibility.Collapsed
+    };
+    private readonly Rectangle _dimScrim = new() { Fill = Brushes.Black, Opacity = 0, Visibility = Visibility.Collapsed };
+    private readonly Rectangle _topVignette = new() { Fill = TopVignetteBrush, Visibility = Visibility.Collapsed };
+
+    private string? _loadedPhotoPath;
+    private double _photoTopLuma;
+    private double _photoOverallLuma;
+    private int _lastDim = -1;
+    private bool? _lastBlur;
+    private bool? _lastLightHeader;
+    private bool? _lastLightCards;
+    private string? _loadedArtUrl;
     private ScreenRect? _placed;
 
     public ScreenStatsWindow()
@@ -100,16 +159,20 @@ internal sealed partial class ScreenStatsWindow : Window
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Background = Brushes.Black;
+        Background = WindowFill;
         Topmost = true;
         ShowInTaskbar = false;
         ShowActivated = false;
         Focusable = false;
         Cursor = System.Windows.Input.Cursors.None;
 
-        _wifiBadge = Badge(WifiBars(), _wifiName);
-        _batteryBadge = Badge(BatteryPicture(), _batteryBolt, _batteryText);
-        _careBadge = Badge(Glyph(ShieldIcon, Jade, 20), BadgeText("CARE 80%"));
+        _clock.Effect = ClockShadow;
+        _period.Effect = ClockShadow;
+        _date.Effect = ClockShadow;
+
+        _wifiBadge = Badge(WifiBars());
+        _batteryBadge = Badge(BatteryPicture(), _batteryBolt, _batteryCareIcon, _batteryText);
+        _musicStrip = BuildMusicStrip();
 
         var page = new Grid { Width = ScreenStatsLayout.PanelWidth, Height = ScreenStatsLayout.PanelHeight };
         page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(188) });
@@ -124,9 +187,8 @@ internal sealed partial class ScreenStatsWindow : Window
         Grid.SetColumnSpan(header, 3);
         page.Children.Add(header);
 
-        var rule = new Border { Height = Hairline, Margin = new Thickness(32, 0, 32, 0), VerticalAlignment = VerticalAlignment.Bottom, Background = Rule };
-        Grid.SetColumnSpan(rule, 3);
-        page.Children.Add(rule);
+        Grid.SetColumnSpan(_headerRule, 3);
+        page.Children.Add(_headerRule);
 
         // Two rows of three tiles under it.
         for (var i = 0; i < _tiles.Length; i++)
@@ -139,28 +201,249 @@ internal sealed partial class ScreenStatsWindow : Window
             page.Children.Add(tile);
         }
 
-        // The lime and its circles fill the whole panel, behind the page scaled into it. The circles are
-        // never set moving: the screen is up while a game runs, and is drawn without the graphics card.
-        // They keep out of the clock and the badges, which sit straight on the lime.
-        // Switched off from the widget, the window's own black shows instead (SetLime).
-        var circles = new CircleField { KeepClear = [new Rect(0, 0, 0.3, 0.27), new Rect(0.62, 0.05, 0.38, 0.14)] };
-        circles.SizeChanged += (_, e) => circles.Build(e.NewSize);
-        LimeBackdrop.AddTo(_lime);
-        _lime.Children.Add(circles);
+        // Custom photo (if any), dimming scrim, and top gradient vignette sit behind the scaled 720p layout.
+        RenderOptions.SetBitmapScalingMode(_photoImage, BitmapScalingMode.HighQuality);
         var back = new Grid();
-        back.Children.Add(_lime);
+        back.Children.Add(_photoImage);
+        back.Children.Add(_dimScrim);
+        back.Children.Add(_topVignette);
         back.Children.Add(new Viewbox { Stretch = Stretch.Uniform, Child = page });
         Content = back;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
     }
 
-    /// <summary>Draws the screen on the lime background with its circles, or on plain black, as set in the widget.</summary>
-    public void SetLime(bool lime)
+    /// <summary>Applies the custom photo (or plain black when null), dimming level, and optional soft blur.</summary>
+    public void SetBackdrop(string? photoPath, int dimPercent, bool blur)
     {
-        var shown = lime ? Visibility.Visible : Visibility.Collapsed;
-        if (_lime.Visibility != shown)
+        var normalized = string.IsNullOrWhiteSpace(photoPath) ? null : photoPath;
+        if (!string.Equals(normalized, _loadedPhotoPath, StringComparison.OrdinalIgnoreCase))
         {
-            _lime.Visibility = shown;
+            _loadedPhotoPath = normalized;
+            BitmapImage? decoded = null;
+            _photoTopLuma = 0;
+            _photoOverallLuma = 0;
+            if (normalized is not null && File.Exists(normalized))
+            {
+                try
+                {
+                    var bitmap = new BitmapImage();
+                    bitmap.BeginInit();
+                    bitmap.UriSource = new Uri(normalized, UriKind.Absolute);
+                    bitmap.DecodePixelWidth = ScreenStatsLayout.PanelWidth;
+                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmap.EndInit();
+                    bitmap.Freeze();
+                    decoded = bitmap;
+                    (_photoTopLuma, _photoOverallLuma) = SamplePhotoLuminance(bitmap);
+                }
+                catch
+                {
+                    decoded = null;
+                    _photoTopLuma = 0;
+                    _photoOverallLuma = 0;
+                }
+            }
+
+            _photoImage.Source = decoded;
+            _photoImage.Visibility = decoded is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        var hasPhoto = _photoImage.Source is not null;
+        var overlayVisibility = hasPhoto ? Visibility.Visible : Visibility.Collapsed;
+        if (_dimScrim.Visibility != overlayVisibility)
+        {
+            _dimScrim.Visibility = overlayVisibility;
+        }
+
+        var clampedDim = Math.Clamp(dimPercent, 0, 90);
+        if (_lastDim != clampedDim)
+        {
+            _lastDim = clampedDim;
+            _dimScrim.Opacity = clampedDim / 100.0;
+        }
+
+        if (_lastBlur != blur)
+        {
+            _lastBlur = blur;
+            _photoImage.Effect = blur ? SoftBlur : null;
+        }
+
+        var lightHeader = hasPhoto && ScreenStatsLayout.IsLightBackground(_photoTopLuma, clampedDim);
+        var lightCards = hasPhoto && ScreenStatsLayout.IsLightBackground(_photoOverallLuma, clampedDim);
+        var vignetteVisibility = hasPhoto && !lightHeader ? Visibility.Visible : Visibility.Collapsed;
+        if (_topVignette.Visibility != vignetteVisibility)
+        {
+            _topVignette.Visibility = vignetteVisibility;
+        }
+
+        ApplyAdaptiveTone(lightHeader, lightCards);
+    }
+
+    /// <summary>Shows or hides the Now Playing card in the header.</summary>
+    public void ShowMusic(StatsMusic? music)
+    {
+        if (music is null || string.IsNullOrWhiteSpace(music.Title))
+        {
+            if (_musicStrip.Visibility != Visibility.Collapsed)
+            {
+                _musicStrip.Visibility = Visibility.Collapsed;
+            }
+
+            return;
+        }
+
+        _musicTitle.Text = music.Title;
+        _musicArtist.Text = music.Artist;
+        _musicArtist.Visibility = string.IsNullOrWhiteSpace(music.Artist) ? Visibility.Collapsed : Visibility.Visible;
+
+        var normalizedUrl = NormalizeArtUrl(music.ArtUrl);
+        if (!string.Equals(normalizedUrl, _loadedArtUrl, StringComparison.Ordinal))
+        {
+            _loadedArtUrl = normalizedUrl;
+            _musicArt.Source = null;
+            _musicArt.Visibility = Visibility.Collapsed;
+            _musicArtFallback.Visibility = Visibility.Visible;
+
+            if (Uri.TryCreate(normalizedUrl, UriKind.Absolute, out var uri)
+                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                _ = LoadAlbumArtAsync(normalizedUrl!, uri);
+            }
+        }
+
+        if (_musicStrip.Visibility != Visibility.Visible)
+        {
+            _musicStrip.Visibility = Visibility.Visible;
+        }
+    }
+
+    private static string? NormalizeArtUrl(string? url)
+    {
+        var trimmed = url?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return null;
+        }
+
+        return trimmed.StartsWith("//", StringComparison.Ordinal) ? "https:" + trimmed : trimmed;
+    }
+
+    private async Task LoadAlbumArtAsync(string url, Uri uri)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.Accept.ParseAdd("image/jpeg, image/png, image/*;q=0.8");
+            using var response = await ArtHttp.SendAsync(request).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return;
+            }
+
+            var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            if (bytes.Length == 0)
+            {
+                return;
+            }
+
+            var art = new BitmapImage();
+            art.BeginInit();
+            art.StreamSource = new MemoryStream(bytes);
+            art.DecodePixelWidth = 240;
+            art.CacheOption = BitmapCacheOption.OnLoad;
+            art.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            art.EndInit();
+            art.Freeze();
+
+            await Dispatcher.BeginInvoke(() =>
+            {
+                if (!string.Equals(_loadedArtUrl, url, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _musicArt.Source = art;
+                _musicArt.Visibility = Visibility.Visible;
+                _musicArtFallback.Visibility = Visibility.Collapsed;
+            });
+        }
+        catch (Exception ex)
+        {
+            Program.Log($"Docked HUD album art could not be loaded: {ex.Message}");
+        }
+    }
+
+    private static (double Top, double Overall) SamplePhotoLuminance(BitmapSource source)
+    {
+        try
+        {
+            var bgra = source.Format == PixelFormats.Bgra32
+                ? source
+                : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+            var width = bgra.PixelWidth;
+            var height = bgra.PixelHeight;
+            var stride = width * 4;
+            if (width <= 0 || height <= 0)
+            {
+                return (0, 0);
+            }
+
+            var pixels = new byte[height * stride];
+            bgra.CopyPixels(pixels, stride, 0);
+            return (ScreenStatsLayout.AverageLuminance(pixels, width, height, stride, 0.28),
+                ScreenStatsLayout.AverageLuminance(pixels, width, height, stride, 1.0));
+        }
+        catch
+        {
+            return (0, 0);
+        }
+    }
+
+    private void ApplyAdaptiveTone(bool lightHeader, bool lightCards)
+    {
+        if (_lastLightHeader != lightHeader)
+        {
+            _lastLightHeader = lightHeader;
+            _clock.Foreground = lightHeader ? DarkInk : ValueBrush;
+            _period.Foreground = lightHeader ? DarkSoftInk : SoftWhite;
+            _date.Foreground = lightHeader ? DarkSoftInk : SoftWhite;
+            var shadow = lightHeader ? LightClockShadow : ClockShadow;
+            _clock.Effect = shadow;
+            _period.Effect = shadow;
+            _date.Effect = shadow;
+            _headerRule.Background = lightHeader ? DarkRule : Rule;
+        }
+
+        if (_lastLightCards != lightCards)
+        {
+            _lastLightCards = lightCards;
+            var fill = lightCards ? LightBgCardFill : CardFill;
+            var edge = lightCards ? LightBgCardEdge : CardEdge;
+            var label = lightCards ? LightBgLabelBrush : LabelBrush;
+            var unit = lightCards ? LightBgUnitBrush : UnitBrush;
+
+            _musicStrip.Background = fill;
+            _musicStrip.BorderBrush = edge;
+            _wifiBadge.Background = fill;
+            _wifiBadge.BorderBrush = edge;
+            _batteryBadge.Background = fill;
+            _batteryBadge.BorderBrush = edge;
+
+            for (var i = 0; i < _tiles.Length; i++)
+            {
+                var parts = _tiles[i];
+                parts.Card.Background = fill;
+                parts.Card.BorderBrush = edge;
+                if (i != 0)
+                {
+                    parts.Icon.Stroke = label;
+                    parts.Label.Foreground = label;
+                }
+
+                parts.Caption.Foreground = unit;
+                parts.Unit.Foreground = unit;
+                parts.SecondaryUnit.Foreground = unit;
+            }
         }
     }
 
@@ -189,6 +472,16 @@ internal sealed partial class ScreenStatsWindow : Window
             parts.Value.Text = tile.Value;
             parts.Unit.Text = tile.Unit;
             parts.Value.Foreground = tone ?? (i == 0 ? Jade : ValueBrush);
+
+            var hasSecondary = tile.SecondaryValue.Length > 0;
+            parts.Value.FontSize = hasSecondary ? 74 : 104;
+            parts.Unit.FontSize = hasSecondary ? 26 : 34;
+            parts.Unit.Margin = hasSecondary ? new Thickness(6, 0, 0, 14) : new Thickness(12, 0, 0, 21);
+            parts.SecondaryDivider.Visibility = hasSecondary ? Visibility.Visible : Visibility.Collapsed;
+            parts.SecondaryValue.Visibility = hasSecondary ? Visibility.Visible : Visibility.Collapsed;
+            parts.SecondaryUnit.Visibility = hasSecondary ? Visibility.Visible : Visibility.Collapsed;
+            parts.SecondaryValue.Text = tile.SecondaryValue;
+            parts.SecondaryUnit.Text = tile.SecondaryUnit;
 
             // The line under the value: two columns sharing its width, the first as wide as the reading is far along.
             var fraction = tile.Fraction ?? 0;
@@ -258,15 +551,85 @@ internal sealed partial class ScreenStatsWindow : Window
         left.Children.Add(time);
         left.Children.Add(_date);
 
-        var badges = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        var badges = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(16, 22, 16, 0)
+        };
         badges.Children.Add(_wifiBadge);
         badges.Children.Add(_batteryBadge);
-        badges.Children.Add(_careBadge);
 
-        var header = new Grid { Margin = new Thickness(36, 8, 36, 8) };
+        var header = new Grid { Margin = new Thickness(36, 8, 32, 8) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(badges, 1);
+        Grid.SetColumn(_musicStrip, 2);
         header.Children.Add(left);
         header.Children.Add(badges);
+        header.Children.Add(_musicStrip);
         return header;
+    }
+
+    private Border BuildMusicStrip()
+    {
+        _musicArtFallback.HorizontalAlignment = HorizontalAlignment.Center;
+        _musicArtFallback.VerticalAlignment = VerticalAlignment.Center;
+        var artBox = new Border
+        {
+            Width = 112,
+            Height = 112,
+            CornerRadius = new CornerRadius(9),
+            Background = Track,
+            ClipToBounds = true,
+            Child = new Grid { Children = { _musicArtFallback, _musicArt } }
+        };
+
+        var eyebrow = Text(Geometric, 12, FontWeights.SemiBold, Jade);
+        eyebrow.Text = Spaced("NOW PLAYING");
+
+        _musicTitle.FontSize = 24;
+        _musicTitle.TextWrapping = TextWrapping.Wrap;
+        _musicTitle.LineHeight = 28;
+        _musicTitle.MaxHeight = 60;
+        _musicTitle.TextTrimming = TextTrimming.CharacterEllipsis;
+        _musicTitle.Margin = new Thickness(0, 4, 0, 0);
+
+        _musicArtist.FontSize = 17;
+        _musicArtist.TextTrimming = TextTrimming.CharacterEllipsis;
+        _musicArtist.Margin = new Thickness(0, 4, 0, 0);
+
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 4, 0) };
+        text.Children.Add(eyebrow);
+        text.Children.Add(_musicTitle);
+        text.Children.Add(_musicArtist);
+
+        var layout = new Grid();
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(artBox, 0);
+        Grid.SetColumn(text, 1);
+        layout.Children.Add(artBox);
+        layout.Children.Add(text);
+
+        return new Border
+        {
+            Background = CardFill,
+            BorderBrush = CardEdge,
+            BorderThickness = new Thickness(Hairline),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(12),
+            Width = TileWidth,
+            Height = 148,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            Child = layout
+        };
     }
 
     /// <summary>
@@ -283,8 +646,9 @@ internal sealed partial class ScreenStatsWindow : Window
         caption.HorizontalAlignment = HorizontalAlignment.Right;
         caption.VerticalAlignment = VerticalAlignment.Center;
 
+        var icon = Glyph(TileIcons[index], accent, 26);
         var name = new StackPanel { Orientation = Orientation.Horizontal };
-        name.Children.Add(Glyph(TileIcons[index], accent, 26));
+        name.Children.Add(icon);
         name.Children.Add(label);
         var top = new Grid();
         top.Children.Add(name);
@@ -296,9 +660,31 @@ internal sealed partial class ScreenStatsWindow : Window
         var unit = Text(Geometric, 34, FontWeights.Normal, UnitBrush);
         unit.Margin = new Thickness(12, 0, 0, 21);
         unit.VerticalAlignment = VerticalAlignment.Bottom;
+
+        var secondaryDivider = new Border
+        {
+            Width = 1,
+            Height = 44,
+            Background = Rule,
+            Margin = new Thickness(18, 0, 18, 12),
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Visibility = Visibility.Collapsed
+        };
+        var secondaryValue = Text(Mono, 54, FontWeights.SemiBold, ValueBrush);
+        secondaryValue.VerticalAlignment = VerticalAlignment.Bottom;
+        secondaryValue.Margin = new Thickness(0, 0, 0, 8);
+        secondaryValue.Visibility = Visibility.Collapsed;
+        var secondaryUnit = Text(Geometric, 22, FontWeights.Normal, UnitBrush);
+        secondaryUnit.VerticalAlignment = VerticalAlignment.Bottom;
+        secondaryUnit.Margin = new Thickness(6, 0, 0, 14);
+        secondaryUnit.Visibility = Visibility.Collapsed;
+
         var reading = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(-5, 0, 0, 0) };
         reading.Children.Add(value);
         reading.Children.Add(unit);
+        reading.Children.Add(secondaryDivider);
+        reading.Children.Add(secondaryValue);
+        reading.Children.Add(secondaryUnit);
 
         var filled = new ColumnDefinition { Width = new GridLength(0, GridUnitType.Star) };
         var empty = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
@@ -321,8 +707,7 @@ internal sealed partial class ScreenStatsWindow : Window
         inside.Children.Add(reading);
 
         // No shadow under it, as the player chose on 2026-11-11.
-        _tiles[index] = new TileParts(label, caption, value, unit, line, fill, filled, empty);
-        return new Border
+        var card = new Border
         {
             Background = CardFill,
             BorderBrush = CardEdge,
@@ -331,9 +716,11 @@ internal sealed partial class ScreenStatsWindow : Window
             Padding = new Thickness(24, 16, 24, 18),
             Child = inside
         };
+        _tiles[index] = new TileParts(card, icon, label, caption, value, unit, secondaryDivider, secondaryValue, secondaryUnit, line, fill, filled, empty);
+        return card;
     }
 
-    /// <summary>The badges as they stand now. One with nothing to say is left out: no Wi-Fi adapter, no battery, Battery Care off.</summary>
+    /// <summary>The badges as they stand now. One with nothing to say is left out: no Wi-Fi adapter, no battery.</summary>
     private void ShowBadges(StatsHeader header)
     {
         _wifiBadge.Visibility = header.WifiQuality is null ? Visibility.Collapsed : Visibility.Visible;
@@ -342,16 +729,12 @@ internal sealed partial class ScreenStatsWindow : Window
             _wifiBars[bar].Fill = bar < header.WifiBars ? ValueBrush : Dim;
         }
 
-        _wifiName.Text = header.WifiText;
-        _wifiName.Foreground = header.WifiQuality is > 0 ? ValueBrush : LabelBrush;
-
         _batteryBadge.Visibility = header.Battery is null ? Visibility.Collapsed : Visibility.Visible;
         _batteryFill.Width = BatteryInside * header.BatteryFraction;
         _batteryFill.Background = header.BatteryLow ? HotBrush : header.Charging ? Jade : ValueBrush;
-        _batteryBolt.Visibility = header.Charging ? Visibility.Visible : Visibility.Collapsed;
+        _batteryCareIcon.Visibility = header.BatteryCareActive ? Visibility.Visible : Visibility.Collapsed;
+        _batteryBolt.Visibility = header.Charging && !header.BatteryCareActive ? Visibility.Visible : Visibility.Collapsed;
         _batteryText.Text = header.Battery is { } percent ? percent.ToString(CultureInfo.InvariantCulture) + "%" : string.Empty;
-
-        _careBadge.Visibility = header.BatteryCare ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Four bars of rising height, lit from the left by the signal's strength.</summary>
@@ -490,9 +873,26 @@ internal sealed partial class ScreenStatsWindow : Window
         return brush;
     }
 
+    private static T FrozenEffect<T>(T effect) where T : Effect
+    {
+        effect.Freeze();
+        return effect;
+    }
+
+    private static LinearGradientBrush FrozenGradient(Color top, Color bottom, double stop)
+    {
+        var brush = new LinearGradientBrush(
+            [new GradientStop(top, 0), new GradientStop(bottom, stop)],
+            new Point(0, 0),
+            new Point(0, 1));
+        brush.Freeze();
+        return brush;
+    }
+
     /// <summary>The parts of a tile that change with its reading.</summary>
-    private sealed record TileParts(TextBlock Label, TextBlock Caption, TextBlock Value, TextBlock Unit, Grid Line,
-        Border Fill, ColumnDefinition Filled, ColumnDefinition Empty);
+    private sealed record TileParts(Border Card, Path Icon, TextBlock Label, TextBlock Caption, TextBlock Value, TextBlock Unit,
+        Border SecondaryDivider, TextBlock SecondaryValue, TextBlock SecondaryUnit, Grid Line, Border Fill,
+        ColumnDefinition Filled, ColumnDefinition Empty);
 
     [LibraryImport("user32.dll")]
     private static partial nint GetWindowLongPtrW(nint window, int index);

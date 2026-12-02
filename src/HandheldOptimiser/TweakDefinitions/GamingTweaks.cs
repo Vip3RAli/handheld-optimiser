@@ -48,7 +48,7 @@ public static class GamingTweaks
             "handles work email or banking.",
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, HvciKey, "Enabled", 0, RegistryValueKind.DWord)
+            new(RegistryRoot.LocalMachine, HvciKey, "Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1))
         ]
     };
 
@@ -83,9 +83,9 @@ public static class GamingTweaks
             "virtualisation and will refuse to launch.",
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, DeviceGuardKey, "EnableVirtualizationBasedSecurity", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, HelloKey, "Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, SecureBiometricsKey, "Enabled", 0, RegistryValueKind.DWord)
+            new(RegistryRoot.LocalMachine, DeviceGuardKey, "EnableVirtualizationBasedSecurity", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.LocalMachine, HelloKey, "Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.LocalMachine, SecureBiometricsKey, "Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Absent)
         ],
         ScriptDetect = async (ctx, ct) =>
         {
@@ -183,6 +183,12 @@ public static class GamingTweaks
             return outcome.Succeeded
                 ? TweakResult.Ok("gaming.vmp", "Virtualisation platform restored.", rebootRequired: true)
                 : TweakResult.Fail("gaming.vmp", "Could not fully restore virtualisation platform. The console has the detail.");
+        },
+        PopulateDefaultRollback = (_, journal, _) =>
+        {
+            journal.CapturedState["feature.VirtualMachinePlatform"] = "Enabled";
+            journal.CapturedState["bcd.hypervisorlaunchtype"] = "Auto";
+            return Task.CompletedTask;
         }
     };
 
@@ -235,10 +241,10 @@ public static class GamingTweaks
         Risk = RiskLevel.Safe,
         RegistryValues =
         [
-            new(RegistryRoot.CurrentUser, @"System\GameConfigStore", "GameDVR_Enabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, RegistryValueKind.DWord),
-            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\GameDVR", "HistoricalCaptureEnabled", 0, RegistryValueKind.DWord)
+            new(RegistryRoot.CurrentUser, @"System\GameConfigStore", "GameDVR_Enabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0, RegistryValueKind.DWord, RegistryDefault.Absent),
+            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
+            new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\GameDVR", "HistoricalCaptureEnabled", 0, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 
@@ -256,7 +262,7 @@ public static class GamingTweaks
         [
             new(RegistryRoot.CurrentUser,
                 @"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
-                "StartupDelayInMSec", 0, RegistryValueKind.DWord)
+                "StartupDelayInMSec", 0, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 

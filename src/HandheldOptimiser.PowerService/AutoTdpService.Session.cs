@@ -57,6 +57,12 @@ internal sealed partial class AutoTdpService
     /// </summary>
     private AutoTdpStatus OverlayStatus(AutoTdpRequest request)
     {
+        if (request.FullScreen is { } fullScreen)
+        {
+            _sessionFullScreen = fullScreen;
+            _sessionFullScreenAt = MonotonicClock.UtcNow;
+        }
+
         double? fps = _control is not null && _last is { Running: true, Fps: { } followed } ? followed
             : _lastFrames is { } frames ? AutoTdpRules.ProgramFps(frames, request.ProcessId, ProcessPath)
             : null;
@@ -145,7 +151,10 @@ internal sealed partial class AutoTdpService
         // A new game keeps the operating mode saved for the first, which is the player's own, and in Auto the
         // player's own boost, as the first may have changed it since.
         var previous = _control;
-        var restoreMode = _control?.RestoreMode ?? _power.ReadVendorMode();
+        var hadDesktopFans = _desktopFansApplied;
+        var restoreMode = hadDesktopFans
+            ? (_desktopRestoreMode ?? _power.ReadVendorMode())
+            : (_control?.RestoreMode ?? _power.ReadVendorMode());
         _control?.ClientProcess?.Dispose();
         _control = new Control(settings, controller, folder, clientProcess, restoreMode, fromWidget)
         {
@@ -172,11 +181,14 @@ internal sealed partial class AutoTdpService
             ChooseFans(_control, fans, temperature);
         }
 
-        // Relinquishing power or fan control from an active session requires restoring the vendor mode first,
-        // otherwise the previous session's custom fan curve or wattage stays stuck in EC firmware.
-        if (previous is not null
+        StopDesktopFans(restoreVendorMode: false);
+
+        // Relinquishing power or fan control from an active session (or desktop fan curve) requires restoring
+        // the vendor mode first, otherwise the previous custom fan curve or wattage stays stuck in EC firmware.
+        if ((previous is not null
             && ((WattsNow(previous) is not null && WattsNow(_control) is null)
                 || (previous.Curve is not null && _control.Curve is null)))
+            || (hadDesktopFans && _control.Curve is null))
         {
             _power.SetVendorMode(restoreMode ?? _power.DefaultVendorMode);
         }

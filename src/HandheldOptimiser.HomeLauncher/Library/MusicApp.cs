@@ -197,6 +197,13 @@ internal static partial class MusicApp
                 case Music.SignIn:
                     window.ShowSignIn();
                     break;
+                case Music.Volume:
+                    if (Integer(request, Fields.Volume) is { } vol)
+                    {
+                        await window.SetVolumeAsync(vol);
+                    }
+
+                    break;
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or COMException or InvalidOperationException)
@@ -219,7 +226,9 @@ internal static partial class MusicApp
             [Fields.Artist] = state.Artist,
             [Fields.Art] = state.Art,
             [Fields.Position] = Math.Round(state.Position, 1),
-            [Fields.Duration] = Math.Round(state.Duration, 1)
+            [Fields.Duration] = Math.Round(state.Duration, 1),
+            [Fields.Volume] = state.Volume,
+            [Fields.Muted] = state.Muted
         };
 
         if (items is not null)
@@ -249,6 +258,9 @@ internal static partial class MusicApp
 
     private static string? Text(JsonObject? json, string name) =>
         json?[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static int? Integer(JsonObject? json, string name) =>
+        json?[name] is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;
 
     /// <summary>One line, read no further than the limit. Null when it runs past it or nothing came.</summary>
     private static async Task<string?> ReadLineAsync(Stream stream, CancellationToken cancel)

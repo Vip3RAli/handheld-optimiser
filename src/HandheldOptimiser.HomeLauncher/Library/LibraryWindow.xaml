@@ -23,6 +23,9 @@
                    RenderOptions.BitmapScalingMode="NearestNeighbor" />
         <Rectangle x:Name="BackdropFront" Opacity="0" IsHitTestVisible="False"
                    RenderOptions.BitmapScalingMode="NearestNeighbor" />
+        <Rectangle x:Name="BackdropVideo" Opacity="0" IsHitTestVisible="False" Visibility="Collapsed"
+                   RenderOptions.BitmapScalingMode="LowQuality" />
+        <Rectangle x:Name="BackdropVideoShade" Opacity="0" IsHitTestVisible="False" Visibility="Collapsed" />
 
         <!--
             The Old School layout's Console space look: the lit green space, its moving lines and motes and
@@ -190,6 +193,21 @@
                     </StackPanel>
                 </Border>
             </StackPanel>
+            <Border x:Name="TrailerDownloadPill" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    CornerRadius="16" BorderThickness="1" BorderBrush="#33FFFFFF" Background="#CC161920"
+                    Padding="12,6" IsHitTestVisible="False" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                               Foreground="#CCFFFFFF" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock x:Name="TrailerDownloadText" Text="Finding trailer…" FontSize="13"
+                               Foreground="#E6F2F3F5" VerticalAlignment="Center" />
+                    <Border x:Name="TrailerDownloadTrack" Width="96" Height="5" CornerRadius="2.5"
+                            Background="#33FFFFFF" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Border x:Name="TrailerDownloadFill" HorizontalAlignment="Left" Width="0" Height="5"
+                                CornerRadius="2.5" Background="#E6FFFFFF" />
+                    </Border>
+                </StackPanel>
+            </Border>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <!-- Only while the Old School layout's Not installed card is open, which B closes. -->
                 <Border x:Name="BackHint" Style="{StaticResource HintPill}" Visibility="Collapsed" Cursor="Hand">

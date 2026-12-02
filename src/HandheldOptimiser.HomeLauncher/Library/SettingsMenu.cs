@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -88,6 +89,11 @@ internal sealed class SettingsMenu
         };
         view.TvGroup.Click += (_, _) => _menu.Show(view.TvItems, "Docked Display",
             _host.Docked ? "The library is on a TV or monitor now" : "The library is on the built-in screen now");
+        view.DockedHudGroup.Click += (_, _) =>
+        {
+            Refresh();
+            _menu.Show(view.DockedHudItems, "Docked HUD", LibraryDisplay);
+        };
 
         // Art and background.
         view.BackgroundSetting.Click += (_, _) => StepBackground(1);
@@ -184,11 +190,21 @@ internal sealed class SettingsMenu
         view.DockedLayoutSetting.Click += (_, _) => StepDockedLayout(1);
         view.DockedSizeSetting.Click += (_, _) => StepDockedSize(1);
 
+        // Docked HUD.
+        view.DockedHudBgSetting.Click += (_, _) => StepDockedHudBackground(1);
+        view.DockedHudPickPhotoSetting.Click += (_, _) => PickDockedHudPhoto();
+        view.DockedHudPickFolderSetting.Click += (_, _) => PickDockedHudFolder();
+        view.DockedHudSlideIntervalSetting.Click += (_, _) => StepDockedHudSlideInterval(1);
+        view.DockedHudDimSetting.Click += (_, _) => StepDockedHudDim(1);
+        view.DockedHudBlurSetting.Click += (_, _) => ToggleDockedHudBlur();
+        view.DockedHudNowPlayingSetting.Click += (_, _) => ToggleDockedHudNowPlaying();
+        view.DockedHudClearPhotoSetting.Click += (_, _) => ClearDockedHudBackground();
+
         foreach (var back in new[]
         {
             view.LibraryDisplaySettingsBackItem, view.GamesAppsSettingsBackItem, view.SleepTweaksSettingsBackItem,
             view.BackgroundSettingsBackItem, view.DisplaySettingsBackItem, view.TvSettingsBackItem,
-            view.SystemBackItem, view.ApiKeysBackItem
+            view.DockedHudBackItem, view.SystemBackItem, view.ApiKeysBackItem
         })
         {
             back.Click += (_, _) => menu.Back();
@@ -251,9 +267,9 @@ internal sealed class SettingsMenu
         // A group goes back to its category, which is the list its row is in.
         foreach (var (group, row) in new[]
         {
-            (view.BackgroundItems, view.BackgroundGroup), (view.TvItems, view.TvGroup), (view.ApiKeysItems, view.ApiKeysGroup),
-            (view.BackgroundAppsItems, view.BackgroundAppsGroup), (view.PowerCoolingItems, view.PowerCoolingGroup),
-            (view.StoreAppsItems, view.StoreAppsGroup),
+            (view.BackgroundItems, view.BackgroundGroup), (view.TvItems, view.TvGroup), (view.DockedHudItems, view.DockedHudGroup),
+            (view.ApiKeysItems, view.ApiKeysGroup), (view.BackgroundAppsItems, view.BackgroundAppsGroup),
+            (view.PowerCoolingItems, view.PowerCoolingGroup), (view.StoreAppsItems, view.StoreAppsGroup),
             (view.AccountsItems, view.AccountsGroup), (view.OwnedItems, view.OwnedGroup), (view.DealsItems, view.DealsGroup),
             (view.HiddenGamesItems, view.HiddenGamesGroup),
             (view.AddItems, view.AddProgramGroup), (view.WhilePlayingItems, view.WhilePlayingGroup),
@@ -305,6 +321,8 @@ internal sealed class SettingsMenu
         view.BackgroundSetting.Tag = _options.Background switch
         {
             BackgroundKind.Artwork => "Game artwork",
+            BackgroundKind.AnimatedArtwork => "Animated artwork",
+            BackgroundKind.Trailer => "Game trailer",
             BackgroundKind.Green => "Green",
             BackgroundKind.Plain => "Plain",
             _ => "Game colours"
@@ -314,7 +332,9 @@ internal sealed class SettingsMenu
         view.StrengthSetting.IsEnabled = _options.Background != BackgroundKind.Plain;
         view.StrengthSetting.Tag = _options.Strength.ToString();
 
-        view.BlurSetting.Visibility = _options.Background == BackgroundKind.Artwork ? Visibility.Visible : Visibility.Collapsed;
+        view.BlurSetting.Visibility = _options.Background is BackgroundKind.Artwork or BackgroundKind.AnimatedArtwork
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         view.BlurSetting.Tag = _options.Blur.ToString();
 
         view.PositionSetting.Visibility = view.BlurSetting.Visibility;
@@ -363,6 +383,35 @@ internal sealed class SettingsMenu
         view.DockedSizeSetting.Tag = LibrarySettings.DockedSize is var size and > 0
             ? $"{size}%"
             : "Fit to the screen";
+
+        var hudBg = LibrarySettings.DockedHudBackground;
+        var hudPhoto = LibrarySettings.DockedHudPhotoPath;
+        var hudFolder = LibrarySettings.DockedHudFolderPath;
+        view.DockedHudBgSetting.Tag = hudBg switch
+        {
+            DockedHudBackgroundKind.Photo => "Photo",
+            DockedHudBackgroundKind.Slideshow => "Slideshow",
+            _ => "Black"
+        };
+        view.DockedHudPickPhotoSetting.Tag = hudPhoto is not null ? Path.GetFileName(hudPhoto) : "Not set";
+        view.DockedHudPickFolderSetting.Tag = hudFolder is not null
+            ? Path.GetFileName(hudFolder.TrimEnd('\\', '/')) is { Length: > 0 } folderName ? folderName : hudFolder
+            : "Not set";
+        view.DockedHudSlideIntervalSetting.Visibility = hudBg == DockedHudBackgroundKind.Slideshow ? Visibility.Visible : Visibility.Collapsed;
+        view.DockedHudSlideIntervalSetting.Tag = LibrarySettings.DockedHudSlideSeconds switch
+        {
+            < 60 => $"{LibrarySettings.DockedHudSlideSeconds} s",
+            60 => "1 min",
+            var seconds => $"{seconds / 60} min"
+        };
+        view.DockedHudDimSetting.IsEnabled = hudBg != DockedHudBackgroundKind.Black;
+        view.DockedHudDimSetting.Tag = $"{LibrarySettings.DockedHudDim}%";
+        view.DockedHudBlurSetting.IsEnabled = hudBg != DockedHudBackgroundKind.Black;
+        view.DockedHudBlurSetting.Tag = SettingSteps.OnOff(LibrarySettings.DockedHudBlur);
+        view.DockedHudNowPlayingSetting.Tag = SettingSteps.OnOff(LibrarySettings.DockedHudNowPlaying);
+        view.DockedHudClearPhotoSetting.Visibility = hudBg != DockedHudBackgroundKind.Black || hudPhoto is not null || hudFolder is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         view.StatusSetting.Tag = SettingSteps.OnOff(_options.ShowStatus);
         view.FilterSetting.Tag = SettingSteps.OnOff(_options.ShowFilter);
@@ -416,6 +465,7 @@ internal sealed class SettingsMenu
     {
         _options.Background = SettingSteps.Step(_options.Background, step);
         Refresh();
+        _host.BackgroundChanged();
         _backdrop.Reload();
     }
 
@@ -494,6 +544,94 @@ internal sealed class SettingsMenu
     {
         _host.LayoutSettingsChanged();
         Refresh();
+    }
+
+    // ----- Docked HUD -----
+
+    private void StepDockedHudBackground(int step)
+    {
+        LibrarySettings.DockedHudBackground = SettingSteps.Step(LibrarySettings.DockedHudBackground, step);
+        Refresh();
+    }
+
+    private void StepDockedHudSlideInterval(int step)
+    {
+        LibrarySettings.DockedHudSlideSeconds = StepChoice(LibrarySettings.DockedHudSlideSeconds, LibrarySettings.DockedHudSlideIntervals, step);
+        Refresh();
+    }
+
+    private void StepDockedHudDim(int step)
+    {
+        LibrarySettings.DockedHudDim = StepChoice(LibrarySettings.DockedHudDim, LibrarySettings.DockedHudDimLevels, step);
+        Refresh();
+    }
+
+    private void ToggleDockedHudBlur()
+    {
+        LibrarySettings.DockedHudBlur = !LibrarySettings.DockedHudBlur;
+        Refresh();
+    }
+
+    private void ToggleDockedHudNowPlaying()
+    {
+        LibrarySettings.DockedHudNowPlaying = !LibrarySettings.DockedHudNowPlaying;
+        Refresh();
+    }
+
+    private void PickDockedHudPhoto()
+    {
+        var current = LibrarySettings.DockedHudPhotoPath;
+        var initialDir = current is not null ? Path.GetDirectoryName(current) : null;
+        var picker = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose Docked HUD background photo",
+            Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp|All files|*.*",
+            CheckFileExists = true,
+            InitialDirectory = initialDir is { Length: > 0 } && Directory.Exists(initialDir) ? initialDir : string.Empty
+        };
+        if (picker.ShowDialog(_host.Window) != true)
+        {
+            return;
+        }
+
+        LibrarySettings.DockedHudPhotoPath = picker.FileName;
+        LibrarySettings.DockedHudBackground = DockedHudBackgroundKind.Photo;
+        Refresh();
+        _notices.Show("Docked HUD background photo updated.");
+    }
+
+    private void PickDockedHudFolder()
+    {
+        var current = LibrarySettings.DockedHudFolderPath;
+        var picker = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "Choose Docked HUD photo folder",
+            InitialDirectory = current is { Length: > 0 } && Directory.Exists(current) ? current : string.Empty
+        };
+        if (picker.ShowDialog(_host.Window) != true)
+        {
+            return;
+        }
+
+        LibrarySettings.DockedHudFolderPath = picker.FolderName;
+        LibrarySettings.DockedHudBackground = DockedHudBackgroundKind.Slideshow;
+        Refresh();
+        _notices.Show("Docked HUD photo slideshow updated.");
+    }
+
+    private void ClearDockedHudBackground()
+    {
+        LibrarySettings.DockedHudPhotoPath = null;
+        LibrarySettings.DockedHudFolderPath = null;
+        LibrarySettings.DockedHudBackground = DockedHudBackgroundKind.Black;
+        Refresh();
+        _notices.Show("Docked HUD background reset to black.");
+    }
+
+    private static int StepChoice(int current, int[] choices, int step)
+    {
+        var index = Array.IndexOf(choices, current);
+        return choices[(Math.Max(index, 0) + step + choices.Length) % choices.Length];
     }
 
     /// <summary>Left and right on the rows of Art and background, What it shows and Docked mode.</summary>
@@ -607,6 +745,26 @@ internal sealed class SettingsMenu
         {
             LibrarySettings.DockedMode = !LibrarySettings.DockedMode;
             LayoutChanged();
+        }
+        else if (ReferenceEquals(row, view.DockedHudBgSetting))
+        {
+            StepDockedHudBackground(step);
+        }
+        else if (ReferenceEquals(row, view.DockedHudSlideIntervalSetting))
+        {
+            StepDockedHudSlideInterval(step);
+        }
+        else if (ReferenceEquals(row, view.DockedHudDimSetting))
+        {
+            StepDockedHudDim(step);
+        }
+        else if (ReferenceEquals(row, view.DockedHudBlurSetting))
+        {
+            ToggleDockedHudBlur();
+        }
+        else if (ReferenceEquals(row, view.DockedHudNowPlayingSetting))
+        {
+            ToggleDockedHudNowPlaying();
         }
         else
         {

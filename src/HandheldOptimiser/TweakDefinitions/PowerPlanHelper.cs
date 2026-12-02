@@ -8,9 +8,9 @@ namespace HandheldOptimiser.TweakDefinitions;
 /// Vendor tools switch plans with performance modes (Silent, Performance, Turbo), so each setting is
 /// written to every plan and each plan's original value is journalled before changing it.
 /// </summary>
-internal static class PowerPlanHelper
+public static class PowerPlanHelper
 {
-    internal sealed record PlanValue(string Scheme, uint Ac, uint Dc);
+    public sealed record PlanValue(string Scheme, uint Ac, uint Dc);
 
     public static bool Matches(PlanValue plan, int? ac, int? dc) =>
         (ac is null || plan.Ac == ac) && (dc is null || plan.Dc == dc);
@@ -31,6 +31,8 @@ internal static class PowerPlanHelper
         string setting,
         int? ac,
         int? dc,
+        int? defaultAc,
+        int? defaultDc,
         HandheldDevice? onlyFor = null) => new()
     {
         Id = id,
@@ -86,8 +88,35 @@ internal static class PowerPlanHelper
             return await WriteAsync(ctx, subgroup, setting, commands, $"Restore power plans for \"{name}\"", ct)
                 ? TweakResult.Ok(id, $"\"{name}\" undone.")
                 : TweakResult.Fail(id, "One or more power plans could not be restored. The console has the detail.");
+        },
+
+        PopulateDefaultRollback = async (ctx, journal, ct) =>
+        {
+            var plans = await ReadPlansAsync(ctx, subgroup, setting, ct);
+            if (plans.Count == 0)
+            {
+                throw new InvalidOperationException("Could not read the power plans.");
+            }
+
+            PopulateDefaultPlans(plans, journal, defaultAc, defaultDc);
         }
     };
+
+    public static void PopulateDefaultPlans(List<PlanValue> plans, TweakJournalEntry journal, int? defaultAc, int? defaultDc)
+    {
+        foreach (var plan in plans)
+        {
+            if (defaultAc is { } acValue)
+            {
+                journal.CapturedState[$"plan.{plan.Scheme}.ac"] = acValue.ToString();
+            }
+
+            if (defaultDc is { } dcValue)
+            {
+                journal.CapturedState[$"plan.{plan.Scheme}.dc"] = dcValue.ToString();
+            }
+        }
+    }
 
     public static List<string> BuildApplyCommands(List<PlanValue> plans, TweakJournalEntry journal, int? ac, int? dc)
     {

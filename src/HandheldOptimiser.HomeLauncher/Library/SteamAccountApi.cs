@@ -179,7 +179,9 @@ internal static class SteamAccountApi
                 DateTimeOffset? at = unlocked && long.TryParse(Trimmed(entry.Element("unlockTimestamp")), NumberStyles.None, CultureInfo.InvariantCulture, out var unix) && unix > 0
                     ? DateTimeOffset.FromUnixTimeSeconds(unix)
                     : null;
-                items.Add(new AchievementItem(id, Trimmed(entry.Element("name")) ?? id, Trimmed(entry.Element("description")), unlocked, at));
+                var iconUrl = Achievements.SafeIconUrl(Trimmed(entry.Element("iconClosed")));
+                var lockedIconUrl = Achievements.SafeIconUrl(Trimmed(entry.Element("iconOpen")));
+                items.Add(new AchievementItem(id, Trimmed(entry.Element("name")) ?? id, Trimmed(entry.Element("description")), unlocked, at, iconUrl, lockedIconUrl));
             }
 
             return items.Count > 0
@@ -229,6 +231,7 @@ internal static class SteamAccountApi
                 }
             }
 
+            var appId = gameKey.StartsWith("steam:", StringComparison.OrdinalIgnoreCase) ? gameKey["steam:".Length..] : null;
             var items = new List<AchievementItem>();
             foreach (var a in all.EnumerateArray())
             {
@@ -239,7 +242,13 @@ internal static class SteamAccountApi
 
                 var name = a.TryGetProperty("localized_name", out var n) && n.GetString() is { Length: > 0 } shown ? shown : id;
                 var description = a.TryGetProperty("localized_desc", out var d) && d.GetString() is { Length: > 0 } text ? text : null;
-                items.Add(new AchievementItem(id, name, description, unlockedNames.Contains(name)));
+                var iconUrl = a.TryGetProperty("icon", out var ic) && ic.ValueKind == JsonValueKind.String
+                    ? Achievements.SteamIconUrl(appId, ic.GetString())
+                    : null;
+                var lockedIconUrl = a.TryGetProperty("icon_gray", out var ig) && ig.ValueKind == JsonValueKind.String
+                    ? Achievements.SteamIconUrl(appId, ig.GetString())
+                    : null;
+                items.Add(new AchievementItem(id, name, description, unlockedNames.Contains(name), null, iconUrl, lockedIconUrl));
             }
 
             return items.Count > 0

@@ -34,7 +34,7 @@ public static class InterfaceTweaks
         RegistryValues =
         [
             new(RegistryRoot.CurrentUser, @"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32",
-                string.Empty, string.Empty, RegistryValueKind.String)
+                string.Empty, string.Empty, RegistryValueKind.String, RegistryDefault.Absent)
         ]
     };
 
@@ -51,7 +51,7 @@ public static class InterfaceTweaks
         RegistryValues =
         [
             new(RegistryRoot.CurrentUser, @"Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}",
-                "System.IsPinnedToNameSpaceTree", 0, RegistryValueKind.DWord)
+                "System.IsPinnedToNameSpaceTree", 0, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 
@@ -67,7 +67,7 @@ public static class InterfaceTweaks
         RegistryValues =
         [
             // Stored as a string, not a DWORD, in every Windows version.
-            new(RegistryRoot.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay", "0", RegistryValueKind.String)
+            new(RegistryRoot.CurrentUser, @"Control Panel\Desktop", "MenuShowDelay", "0", RegistryValueKind.String, RegistryDefault.Of("400"))
         ]
     };
 
@@ -87,7 +87,7 @@ public static class InterfaceTweaks
             "user account.",
         RegistryValues =
         [
-            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\EdgeUI", "AllowEdgeSwipe", 0, RegistryValueKind.DWord)
+            new(RegistryRoot.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\EdgeUI", "AllowEdgeSwipe", 0, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 
@@ -110,15 +110,15 @@ public static class InterfaceTweaks
         RegistryValues =
         [
             new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-                "EnableTransparency", 0, RegistryValueKind.DWord),
+                "EnableTransparency", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
             new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
-                "TaskbarAnimations", 0, RegistryValueKind.DWord),
+                "TaskbarAnimations", 0, RegistryValueKind.DWord, RegistryDefault.Of(1)),
             new(RegistryRoot.CurrentUser, @"Control Panel\Desktop\WindowMetrics",
-                "MinAnimate", "0", RegistryValueKind.String),
+                "MinAnimate", "0", RegistryValueKind.String, RegistryDefault.Of("1")),
             // 3 = "Custom" in Performance Options, so that dialog reflects these choices rather than
             // reapplying "Let Windows choose" the next time it is opened.
             new(RegistryRoot.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects",
-                "VisualFXSetting", 3, RegistryValueKind.DWord)
+                "VisualFXSetting", 3, RegistryValueKind.DWord, RegistryDefault.Of(0))
         ],
         ScriptDetect = (_, _) =>
         {
@@ -175,6 +175,11 @@ public static class InterfaceTweaks
 
             ctx.Log.Success("RESTORE animation effects = on");
             return Task.FromResult(TweakResult.Ok(VisualEffectsId));
+        },
+        PopulateDefaultRollback = (_, journal, _) =>
+        {
+            journal.CapturedState["spi.clientareaanimation"] = "1";
+            return Task.CompletedTask;
         }
     };
 

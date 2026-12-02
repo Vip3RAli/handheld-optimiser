@@ -44,6 +44,9 @@ internal interface ILibraryHost
     /// <summary>The Old School look or its moving background was changed in Settings.</summary>
     void OldSchoolLookChanged();
 
+    /// <summary>The library background setting changed, so GPU vs software rendering may need to switch.</summary>
+    void BackgroundChanged();
+
     /// <summary>Resumes a game Quick Resume paused, for anything that brings it back or ends it.</summary>
     void ResumeGame(GameSession session);
 
@@ -52,4 +55,7 @@ internal interface ILibraryHost
 
     /// <summary>Whether a game is the one paused now.</summary>
     bool IsPaused(GameTile tile);
+
+    /// <summary>Refreshes the signed-in account display in the top bar (e.g. Gamerscore after an Xbox sync).</summary>
+    void RefreshAccount(bool force = false);
 }

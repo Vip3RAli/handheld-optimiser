@@ -31,9 +31,9 @@ public static class UsabilityTweaks
         RequiresReboot = false,
         RegistryValues =
         [
-            new(RegistryRoot.CurrentUser, @"Control Panel\Mouse", "MouseSpeed", "0", RegistryValueKind.String),
-            new(RegistryRoot.CurrentUser, @"Control Panel\Mouse", "MouseThreshold1", "0", RegistryValueKind.String),
-            new(RegistryRoot.CurrentUser, @"Control Panel\Mouse", "MouseThreshold2", "0", RegistryValueKind.String)
+            new(RegistryRoot.CurrentUser, @"Control Panel\Mouse", "MouseSpeed", "0", RegistryValueKind.String, RegistryDefault.Of("1")),
+            new(RegistryRoot.CurrentUser, @"Control Panel\Mouse", "MouseThreshold1", "0", RegistryValueKind.String, RegistryDefault.Of("6")),
+            new(RegistryRoot.CurrentUser, @"Control Panel\Mouse", "MouseThreshold2", "0", RegistryValueKind.String, RegistryDefault.Of("10"))
         ],
 
         // The registry values above are only read at sign-in. Telling Windows through SystemParametersInfo
@@ -69,6 +69,11 @@ public static class UsabilityTweaks
             return Task.FromResult(Mouse.Set([speed, first, second])
                 ? TweakResult.Ok(MouseAccelerationId)
                 : TweakResult.Fail(MouseAccelerationId, $"Could not restore pointer acceleration (Win32 error {Marshal.GetLastWin32Error()})."));
+        },
+        PopulateDefaultRollback = (_, journal, _) =>
+        {
+            journal.CapturedState["spi.mouse"] = "1,6,10";
+            return Task.CompletedTask;
         }
     };
 
@@ -111,7 +116,7 @@ public static class UsabilityTweaks
         RequiresReboot = true,
         RegistryValues =
         [
-            new(RegistryRoot.CurrentUser, @"Control Panel\Accessibility\StickyKeys", "Flags", "506", RegistryValueKind.String)
+            new(RegistryRoot.CurrentUser, @"Control Panel\Accessibility\StickyKeys", "Flags", "506", RegistryValueKind.String, RegistryDefault.Of("510"))
         ]
     };
 
@@ -127,7 +132,7 @@ public static class UsabilityTweaks
         RequiresReboot = true,
         RegistryValues =
         [
-            new(RegistryRoot.CurrentUser, @"Control Panel\Accessibility\Keyboard Response", "Flags", "122", RegistryValueKind.String)
+            new(RegistryRoot.CurrentUser, @"Control Panel\Accessibility\Keyboard Response", "Flags", "122", RegistryValueKind.String, RegistryDefault.Of("126"))
         ]
     };
 
@@ -148,7 +153,7 @@ public static class UsabilityTweaks
         RegistryValues =
         [
             new(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling",
-                "PowerThrottlingOff", 1, RegistryValueKind.DWord)
+                "PowerThrottlingOff", 1, RegistryValueKind.DWord, RegistryDefault.Absent)
         ]
     };
 }

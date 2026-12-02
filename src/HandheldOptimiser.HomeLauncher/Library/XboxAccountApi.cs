@@ -22,7 +22,13 @@ internal sealed record XboxPlayedGame(string Family, string TitleId, string Titl
 internal static class XboxAccountApi
 {
     private static readonly TimeSpan RenewBefore = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan GamerscoreRefreshInterval = TimeSpan.FromMinutes(30);
     private static readonly SemaphoreSlim Renewing = new(1, 1);
+    private static DateTime _profileCheckedAt = DateTime.MinValue;
+
+    internal sealed record XboxProfileInfo(string? PictureUrl, int? Gamerscore);
+
+    public static void InvalidateProfileCache() => _profileCheckedAt = DateTime.MinValue;
 
     private static readonly string OwnedFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HandheldOptimiser", "owned");
@@ -140,52 +146,75 @@ internal static class XboxAccountApi
     /// The signed-in account's picture as a file, fetched from Xbox Live when there is none yet or it is over
     /// a week old. Null when not signed in or there is no picture to be had.
     /// </summary>
-    public static async Task<string?> PictureFileAsync(CancellationToken cancel = default)
+    public static async Task<string?> PictureFileAsync(CancellationToken cancel = default) =>
+        (await ProfileAsync(forceRefresh: false, cancel)).PicturePath;
+
+    /// <summary>
+    /// Fetches the signed-in Xbox account's profile picture and Gamerscore, caching both on the session and
+    /// disk so the top bar shows them immediately on startup.
+    /// </summary>
+    public static async Task<(string? PicturePath, int? Gamerscore)> ProfileAsync(bool forceRefresh = false, CancellationToken cancel = default)
     {
         if (StoreSessions.Get(GameStore.Xbox) is not { NeedsSignIn: false } session)
         {
-            return null;
+            return (null, null);
         }
 
         var path = PicturePath(session.AccountId);
-        var have = File.Exists(path);
-        if (have && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromDays(7))
+        var havePicture = File.Exists(path);
+        var pictureOld = havePicture && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) >= TimeSpan.FromDays(7);
+        var needFetch = forceRefresh || !havePicture || pictureOld
+            || session.Gamerscore is null
+            || DateTime.UtcNow - _profileCheckedAt >= GamerscoreRefreshInterval;
+
+        if (!needFetch)
         {
-            return path;
+            return (havePicture ? path : null, session.Gamerscore);
         }
 
         if (await FreshAsync(cancel) is not { AccessToken: { } authorization } fresh)
         {
-            return have ? path : null;
+            return (havePicture ? path : null, session.Gamerscore);
         }
 
-        var json = await XboxAuth.GetAsync("https://profile.xboxlive.com/users/me/profile/settings?settings=GameDisplayPicRaw", authorization, "3", "profile", cancel);
-        if (json is null || ParsePicture(json) is not { } url)
+        var json = await XboxAuth.GetAsync("https://profile.xboxlive.com/users/me/profile/settings?settings=GameDisplayPicRaw,Gamerscore",
+            authorization, "3", "profile", cancel);
+        if (json is null)
         {
-            return have ? path : null;
+            return (havePicture ? path : null, session.Gamerscore);
         }
 
-        try
+        _profileCheckedAt = DateTime.UtcNow;
+        var profile = ParseProfile(json);
+
+        var updatedPictureUrl = fresh.Picture;
+        if (profile.PictureUrl is { } url && (!havePicture || pictureOld || url != fresh.Picture))
         {
-            var bytes = await XboxAuth.Http.GetByteArrayAsync(url, cancel);
-            Directory.CreateDirectory(OwnedFolder);
-            await File.WriteAllBytesAsync(path, bytes, cancel);
-            if (fresh.Picture != url && StoreSessions.Get(GameStore.Xbox) is { } now)
+            try
             {
-                StoreSessions.Save(now with { Picture = url });
+                var bytes = await XboxAuth.Http.GetByteArrayAsync(url, cancel);
+                Directory.CreateDirectory(OwnedFolder);
+                await File.WriteAllBytesAsync(path, bytes, cancel);
+                updatedPictureUrl = url;
             }
+            catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+            {
+                Program.Log($"Could not fetch the Xbox account's picture: {ex.GetType().Name}");
+            }
+        }
 
-            return path;
-        }
-        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        var updatedScore = profile.Gamerscore ?? fresh.Gamerscore;
+        if ((updatedScore != fresh.Gamerscore || updatedPictureUrl != fresh.Picture)
+            && StoreSessions.Get(GameStore.Xbox) is { } current)
         {
-            Program.Log($"Could not fetch the Xbox account's picture: {ex.GetType().Name}");
-            return have ? path : null;
+            StoreSessions.Save(current with { Picture = updatedPictureUrl, Gamerscore = updatedScore });
         }
+
+        return (File.Exists(path) ? path : null, updatedScore);
     }
 
-    /// <summary>The picture's address in a profile settings answer, made secure.</summary>
-    internal static string? ParsePicture(string json)
+    /// <summary>The picture address and Gamerscore from a profile settings answer.</summary>
+    internal static XboxProfileInfo ParseProfile(string json)
     {
         try
         {
@@ -194,20 +223,41 @@ internal static class XboxAccountApi
                 || users.ValueKind != JsonValueKind.Array || users.GetArrayLength() == 0
                 || !users[0].TryGetProperty("settings", out var settings) || settings.ValueKind != JsonValueKind.Array)
             {
-                return null;
+                return new XboxProfileInfo(null, null);
             }
 
-            var url = settings.EnumerateArray().Where(s => Str(s, "id") == "GameDisplayPicRaw").Select(s => Str(s, "value")).FirstOrDefault(v => v is not null);
-            return url is null ? null
-                : url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "https://" + url[7..]
-                : url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? url
-                : null;
+            string? pictureUrl = null;
+            int? gamerscore = null;
+            foreach (var setting in settings.EnumerateArray())
+            {
+                var id = Str(setting, "id");
+                var value = Str(setting, "value");
+                if (id == "GameDisplayPicRaw" && value is not null)
+                {
+                    pictureUrl = value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "https://" + value[7..]
+                        : value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? value
+                        : null;
+                }
+                else if (id == "Gamerscore" && int.TryParse(value, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var score) && score >= 0)
+                {
+                    gamerscore = score;
+                }
+            }
+
+            return new XboxProfileInfo(pictureUrl, gamerscore);
         }
         catch (JsonException)
         {
-            return null;
+            return new XboxProfileInfo(null, null);
         }
     }
+
+    /// <summary>The picture's address in a profile settings answer, made secure.</summary>
+    internal static string? ParsePicture(string json) => ParseProfile(json).PictureUrl;
+
+    /// <summary>The Gamerscore in a profile settings answer, or null.</summary>
+    internal static int? ParseGamerscore(string json) => ParseProfile(json).Gamerscore;
 
     /// <summary>Lists the games the account has played again and keeps them on disk.</summary>
     /// <returns>Whether the list changed, and a message for the player when Xbox Live could not be asked.</returns>
@@ -406,7 +456,9 @@ internal static class XboxAccountApi
                     ? when
                     : null;
                 var description = unlocked ? Str(item, "description") : Str(item, "lockedDescription") ?? Str(item, "description");
-                list.Add(new AchievementItem(id, Str(item, "name") ?? id, description, unlocked, at));
+                var iconUrl = MediaIcon(item);
+                var gamerscore = GamerscoreReward(item);
+                list.Add(new AchievementItem(id, Str(item, "name") ?? id, description, unlocked, at, iconUrl, null, gamerscore));
             }
 
             return list.Count > 0
@@ -417,6 +469,54 @@ internal static class XboxAccountApi
         {
             return null;
         }
+    }
+
+    private static string? MediaIcon(JsonElement item)
+    {
+        if (!item.TryGetProperty("mediaAssets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        string? fallback = null;
+        foreach (var asset in assets.EnumerateArray())
+        {
+            var url = Achievements.SafeIconUrl(Str(asset, "url"));
+            if (url is null)
+            {
+                continue;
+            }
+
+            if (Str(asset, "type") == "Icon")
+            {
+                return url;
+            }
+
+            fallback ??= url;
+        }
+
+        return fallback;
+    }
+
+    private static int? GamerscoreReward(JsonElement item)
+    {
+        if (!item.TryGetProperty("rewards", out var rewards) || rewards.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        foreach (var reward in rewards.EnumerateArray())
+        {
+            if (Str(reward, "type") == "Gamerscore"
+                && int.TryParse(Str(reward, "value"), System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var score)
+                && score >= 0)
+            {
+                return score;
+            }
+        }
+
+        return null;
     }
 
     private static string? Str(JsonElement element, string name) =>

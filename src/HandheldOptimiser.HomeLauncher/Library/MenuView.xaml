@@ -138,6 +138,8 @@
                             local:MenuRow.About="The background behind the games: artwork, colours, blur and position." />
                     <Button x:Name="TvGroup" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE7F4;" Content="Docked Display"
                             local:MenuRow.About="Custom settings for when the handheld is docked to a monitor or TV." />
+                    <Button x:Name="DockedHudGroup" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE9D9;" Content="Docked HUD"
+                            local:MenuRow.About="Customise the background and layout of the Docked HUD on the handheld's screen." />
                     <!-- For touch, which has no B button. -->
                     <Button x:Name="LibraryDisplaySettingsBackItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE72B;" Content="Back"
                             local:MenuRow.About="Back to Settings." />
@@ -355,6 +357,8 @@
 
                 <!-- One game's profile, switched to when it starts from the library. -->
                 <StackPanel x:Name="ProfileItems" Visibility="Collapsed">
+                    <Button x:Name="ProfileSlotSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE83E;" Content="Applies when"
+                            local:MenuRow.About="Choose whether these settings apply always, only on battery, or only when plugged in or docked." />
                     <Button x:Name="ProfilePowerSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE945;" Content="Power mode"
                             local:MenuRow.About="The power mode used while this game runs." />
                     <Button x:Name="ProfileResolutionSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE7F4;" Content="Resolution"
@@ -373,10 +377,20 @@
                             local:MenuRow.About="The fan curve used while this game runs." />
                     <Button x:Name="ProfileBoostSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xEC4A;" Content="CPU boost"
                             local:MenuRow.About="Processor boost mode used while this game runs." />
-                    <Button x:Name="ProfileAcBoostSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE83E;" Content="AC boost bursts"
+                    <Button x:Name="ProfileAcBoostSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE83E;" Content="AC boost"
                             local:MenuRow.About="Allow short high power bursts while plugged in during this game." />
                     <Button x:Name="ProfileFreeSyncSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE7F4;" Content="FreeSync"
                             local:MenuRow.About="Variable refresh rate used while this game runs." />
+                    <Button x:Name="ProfileVariBrightSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE706;" Content="AMD Vari-Bright"
+                            local:MenuRow.About="Display brightness adjustment on battery while this game runs." />
+                    <Button x:Name="ProfileRsrSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE7F4;" Content="Radeon Super Resolution"
+                            local:MenuRow.About="Driver upscaling while this game runs." />
+                    <Button x:Name="ProfileAfmfSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE7F4;" Content="Fluid Motion Frames"
+                            local:MenuRow.About="Driver frame generation while this game runs." />
+                    <Button x:Name="ProfileAntiLagSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE945;" Content="Radeon Anti-Lag"
+                            local:MenuRow.About="Lower input latency while this game runs. Turns Chill off." />
+                    <Button x:Name="ProfileChillSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE950;" Content="Radeon Chill FPS cap"
+                            local:MenuRow.About="Frame rate cap through Radeon Chill while this game runs. Turns Anti-Lag off." />
                     <Button x:Name="ProfileControlsSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE7FC;" Content="Controller mode"
                             local:MenuRow.About="Switch the Ally controller to gamepad or desktop mode while this game runs." />
                     <Button x:Name="ProfileExportItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE898;" Content="Export preset"
@@ -650,6 +664,10 @@
                             local:MenuRow.About="Turn down background processes while gaming." />
                     <Button x:Name="StopAmdRecordingSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE714;" Content="Stop AMD Instant Replay"
                             local:MenuRow.About="Close AMD's recording service while gaming to free memory. Instant Replay stops while active." />
+                    <Button x:Name="PurgeStandbyMemorySetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE74D;" Content="Clear standby memory"
+                            local:MenuRow.About="Clear cached Windows memory before a game starts to reduce stutters on 16 GB handhelds." />
+                    <Button x:Name="BoostGamePrioritySetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xEC4A;" Content="Boost game CPU priority"
+                            local:MenuRow.About="Give the running game higher CPU priority and block Windows Efficiency Mode. Skips games with anti-cheat." />
                     <Button x:Name="AppsToCloseGroup" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE71D;" Content="Close programs"
                             local:MenuRow.About="Choose which programs to close when a game starts." />
                     <Button x:Name="ReopenSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE7A7;" Content="Restore on game exit"
@@ -681,14 +699,18 @@
                             local:MenuRow.About="TDP Engine lowers the power limit to keep the handheld under this temperature." />
                     <Button x:Name="AutoTdpWattsSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE945;" Content="TDP Engine maximum power"
                             local:MenuRow.About="The most watts TDP Engine may give a game." />
+                    <Button x:Name="AutoTdpChillSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE950;" Content="Cap FPS with Radeon Chill"
+                            local:MenuRow.About="Match Radeon Chill's frame cap to TDP Engine's FPS target while playing. Turns Anti-Lag off." />
                     <Button x:Name="FanCurveSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE9CA;" Content="Fan curve"
                             local:MenuRow.About="Choose a fan profile." />
                     <Button x:Name="CpuBoostSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xEC4A;" Content="CPU boost"
                             local:MenuRow.About="Set the processor boost mode through the power service." />
-                    <Button x:Name="AcBoostSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE83E;" Content="AC boost bursts"
+                    <Button x:Name="AcBoostSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE83E;" Content="AC boost"
                             local:MenuRow.About="Allow short high power bursts while plugged in." />
                     <Button x:Name="FreeSyncSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE7F4;" Content="Radeon FreeSync"
                             local:MenuRow.About="Switch AMD FreeSync variable refresh rate on or off." />
+                    <Button x:Name="VariBrightSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE706;" Content="AMD Vari-Bright"
+                            local:MenuRow.About="Adjusts display brightness and contrast on battery. Turn off if dark games look washed out." />
                     <!-- For touch, which has no B button. -->
                     <Button x:Name="PowerCoolingBackItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE72B;" Content="Back"
                             local:MenuRow.About="Back to While Playing." />
@@ -743,6 +765,42 @@
                             local:MenuRow.About="Make everything bigger if it looks small on a monitor or TV." />
                     <!-- For touch, which has no B button. -->
                     <Button x:Name="TvSettingsBackItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE72B;" Content="Back"
+                            local:MenuRow.About="Back to Look &amp; Layout." />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <Border Style="{StaticResource BumperGlyph}" Margin="22,0,8,0">
+                            <TextBlock Text="&#x25C0; &#x25B6;" FontSize="11" FontWeight="Bold" />
+                        </Border>
+                        <TextBlock Text="Adjust" FontSize="15" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource HintGlyph}" Background="#3FA34D">
+                            <TextBlock Text="A" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="Change" FontSize="15" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource HintGlyph}" Background="#C8423B">
+                            <TextBlock Text="B" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="Back" FontSize="15" VerticalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Docked HUD: custom photo or slideshow background, dimming, blur and Now Playing strip. -->
+                <StackPanel x:Name="DockedHudItems" Visibility="Collapsed">
+                    <Button x:Name="DockedHudBgSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xEB9F;" Content="Background"
+                            local:MenuRow.About="Plain black, a photo of your choice, or a folder slideshow." />
+                    <Button x:Name="DockedHudPickPhotoSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE8B9;" Content="Choose photo"
+                            local:MenuRow.About="Pick a JPG, PNG, BMP or WebP image for the Docked HUD background." />
+                    <Button x:Name="DockedHudPickFolderSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE8B7;" Content="Choose photo folder"
+                            local:MenuRow.About="Pick a folder of photos to rotate on the Docked HUD." />
+                    <Button x:Name="DockedHudSlideIntervalSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE823;" Content="Slideshow interval"
+                            local:MenuRow.About="How often the Docked HUD switches to the next photo." />
+                    <Button x:Name="DockedHudDimSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE706;" Content="Background dimming"
+                            local:MenuRow.About="Darken the photo so the clock and tiles stay easy to read." />
+                    <Button x:Name="DockedHudBlurSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE8B9;" Content="Soft blur"
+                            local:MenuRow.About="Soften the background photo behind the clock and tiles." />
+                    <Button x:Name="DockedHudNowPlayingSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE8D6;" Content="Now Playing music"
+                            local:MenuRow.About="Show the current YouTube Music track on the Docked HUD when playing." />
+                    <Button x:Name="DockedHudClearPhotoSetting" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE74D;" Content="Clear custom background"
+                            local:MenuRow.About="Reset the Docked HUD background back to plain black." />
+                    <Button x:Name="DockedHudBackItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE72B;" Content="Back"
                             local:MenuRow.About="Back to Look &amp; Layout." />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
                         <Border Style="{StaticResource BumperGlyph}" Margin="22,0,8,0">
@@ -855,13 +913,56 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Achievements for one game, added when the list opens. -->
+                <!-- Achievements for one game, virtualised in a ListBox with icons, progress bar, and filter. -->
                 <StackPanel x:Name="AchievementsItems" Visibility="Collapsed">
+                    <Border x:Name="AchievementsSummary" CornerRadius="8" Background="#222630" Padding="14,10" Margin="0,0,0,10"
+                            Visibility="Collapsed">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="AchievementsProgressText" FontSize="14" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="AchievementsScoreText" Grid.Column="1" Margin="10,0,0,0" FontSize="13.5"
+                                           FontWeight="SemiBold" Foreground="#F5C542" Visibility="Collapsed" />
+                            </Grid>
+                            <Grid Grid.Row="1" Height="6" Margin="0,8,0,0">
+                                <Border CornerRadius="3" Background="#26FFFFFF" />
+                                <Border CornerRadius="3" Background="{StaticResource MenuPanelRing}" RenderTransformOrigin="0,0.5">
+                                    <Border.RenderTransform>
+                                        <ScaleTransform x:Name="AchievementsProgressFill" ScaleX="0" />
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                    <Button x:Name="AchievementsFilterItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE71C;" Content="Filter"
+                            local:MenuRow.About="Show all achievements, only unlocked, or only locked. Press A or Left/Right to switch." />
                     <Button x:Name="AchievementsSyncItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE895;" Content="Sync achievements"
                             local:MenuRow.About="Rescan this game's achievements from its store." />
+                    <ListBox x:Name="AchievementsList" MaxHeight="340" Margin="0,2,0,8" Background="Transparent" BorderThickness="0"
+                             Padding="0" Focusable="False"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             ScrollViewer.CanContentScroll="True"
+                             VirtualizingPanel.IsVirtualizing="True"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
+                             ItemContainerStyle="{StaticResource AchievementListItemStyle}" />
+                    <TextBlock x:Name="AchievementsEmptyText" Margin="8,8,8,14" FontSize="14" Opacity="0.7"
+                               TextWrapping="Wrap" Visibility="Collapsed" />
                     <Button x:Name="AchievementsBackItem" Style="{StaticResource MenuButton}" local:MenuRow.Icon="&#xE72B;" Content="Back"
                             local:MenuRow.About="Back to the game's menu." />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <Border Style="{StaticResource BumperGlyph}" Margin="22,0,8,0">
+                            <TextBlock Text="&#x25C0; &#x25B6;" FontSize="11" FontWeight="Bold" />
+                        </Border>
+                        <TextBlock Text="Filter" FontSize="15" VerticalAlignment="Center" />
                         <Border Style="{StaticResource HintGlyph}" Background="#3FA34D">
                             <TextBlock Text="A" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>

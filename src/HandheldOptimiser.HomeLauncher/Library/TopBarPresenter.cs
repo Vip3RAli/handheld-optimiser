@@ -39,44 +39,79 @@ internal sealed class TopBarPresenter
     private string? _accountShown;
 
     /// <summary>
-    /// Shows the Xbox account signed in inside the library in the capsule, with its gamertag and picture, or
-    /// takes it away when there is none. The user asked for this on 2026-11-15.
+    /// Shows the Xbox account signed in inside the library in the capsule, with its gamertag, Gamerscore
+    /// and picture, or takes it away when there is none. The user asked for this on 2026-11-15.
     /// </summary>
-    public async Task ShowAccountAsync()
+    public async Task ShowAccountAsync(bool forceRefresh = false)
     {
         if (StoreSessions.Get(GameStore.Xbox) is not { NeedsSignIn: false, AccountName: { Length: > 0 } name } session)
         {
             _accountShown = null;
             _view.AccountPanel.Visibility = Visibility.Collapsed;
+            _view.GamerscorePanel.Visibility = Visibility.Collapsed;
+            _view.GamerscoreText.Text = string.Empty;
             _view.AccountPicture.Fill = null;
             return;
         }
 
         _view.AccountName.Text = name;
         _view.AccountInitial.Text = name[..1].ToUpperInvariant();
+        ShowGamerscore(session.Gamerscore);
         _view.AccountPanel.Visibility = Visibility.Visible;
-        if (_accountShown == session.AccountId && _view.AccountPicture.Fill is not null)
-        {
-            return;
-        }
 
+        var hadPicture = _accountShown == session.AccountId && _view.AccountPicture.Fill is not null;
         _accountShown = session.AccountId;
-        var picture = await Task.Run(async () =>
+        var (path, gamerscore) = await Task.Run(async () =>
         {
             try
             {
-                return await XboxAccountApi.PictureFileAsync() is { } path ? GameTile.LoadCover(path, 96) : null;
+                return await XboxAccountApi.ProfileAsync(forceRefresh);
             }
             catch (Exception ex) when (ex is System.IO.IOException or NotSupportedException or UnauthorizedAccessException)
             {
-                return null;
+                return (null, session.Gamerscore);
             }
         });
 
         // Signed out, or another account signed in, meanwhile.
-        if (picture is not null && _accountShown == session.AccountId)
+        if (_accountShown != session.AccountId)
         {
-            _view.AccountPicture.Fill = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+            return;
+        }
+
+        ShowGamerscore(gamerscore);
+        if (path is not null && (!hadPicture || forceRefresh))
+        {
+            var picture = await Task.Run(() =>
+            {
+                try
+                {
+                    return GameTile.LoadCover(path, 96);
+                }
+                catch (Exception ex) when (ex is System.IO.IOException or NotSupportedException or UnauthorizedAccessException)
+                {
+                    return null;
+                }
+            });
+
+            if (picture is not null && _accountShown == session.AccountId)
+            {
+                _view.AccountPicture.Fill = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+            }
+        }
+    }
+
+    private void ShowGamerscore(int? gamerscore)
+    {
+        if (gamerscore is { } score and >= 0)
+        {
+            _view.GamerscoreText.Text = score.ToString("N0", System.Globalization.CultureInfo.CurrentCulture);
+            _view.GamerscorePanel.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            _view.GamerscoreText.Text = string.Empty;
+            _view.GamerscorePanel.Visibility = Visibility.Collapsed;
         }
     }
     private Version? _dismissedUpdate;

@@ -30,10 +30,20 @@ public sealed partial class MainViewModel : ObservableObject, IShell
     public bool IsHome => SelectedPage is DashboardViewModel;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(FooterText), nameof(IsWorking), nameof(IsIdle))]
+    [NotifyPropertyChangedFor(nameof(FooterText), nameof(IsWorking), nameof(IsIdle), nameof(HasOperationProgress))]
     private bool _isBusy;
 
     public bool IsIdle => !IsBusy;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOperationProgress), nameof(OperationProgressValue), nameof(OperationProgressText))]
+    private double? _operationProgress;
+
+    public bool HasOperationProgress => IsBusy && OperationProgress.HasValue;
+
+    public double OperationProgressValue => OperationProgress ?? 0;
+
+    public string OperationProgressText => OperationProgress is { } pct ? $"{pct:0}%" : string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FooterText))]
@@ -106,6 +116,7 @@ public sealed partial class MainViewModel : ObservableObject, IShell
         UpdateService updates)
     {
         Log = log;
+        Log.EntryAdded += OnLogEntryAdded;
         _updates = updates;
         _states = states;
         _engine = engine;
@@ -205,8 +216,16 @@ public sealed partial class MainViewModel : ObservableObject, IShell
         IsBusy = true;
         StatusText = statusText;
         ProgressDetail = string.Empty;
+        OperationProgress = null;
 
-        var progress = new Progress<string>(detail => ProgressDetail = detail);
+        var progress = new Progress<string>(detail =>
+        {
+            ProgressDetail = detail;
+            if (LogProgressParser.TryParsePercent(detail, out var pct))
+            {
+                OperationProgress = pct;
+            }
+        });
 
         try
         {
@@ -226,10 +245,24 @@ public sealed partial class MainViewModel : ObservableObject, IShell
             IsBusy = false;
             StatusText = "Ready";
             ProgressDetail = string.Empty;
+            OperationProgress = null;
             _gate.Release();
         }
 
         return true;
+    }
+
+    private void OnLogEntryAdded(LogEntry entry)
+    {
+        if (!IsBusy || entry.Severity == LogSeverity.Command)
+        {
+            return;
+        }
+
+        if (LogProgressParser.TryParsePercent(entry.Message, out var pct))
+        {
+            OperationProgress = pct;
+        }
     }
 
     [RelayCommand]
@@ -414,8 +447,8 @@ public sealed partial class MainViewModel : ObservableObject, IShell
     [RelayCommand]
     private async Task CopyDiagnosticsAsync()
     {
-        // This session's lines are taken from memory, here on the window's thread, which owns the list.
-        var session = string.Join('\n', Log.Entries.Select(e => $"{e.TimeText} {e.Prefix} {e.Message}"));
+        // This session's lines are taken from memory, here on the window's thread, which owns the list (reversed back to chronological order).
+        var session = string.Join('\n', Log.Entries.Reverse().Select(e => $"{e.TimeText} {e.Prefix} {e.Message}"));
         var tweaks = _engine.AllTweaks.Where(_engine.IsForThisDevice).Select(t => (t.Name, _states.StateOf(t))).ToList();
         var undo = _journal.Revertable().Select(e => e.TweakName).ToList();
 
