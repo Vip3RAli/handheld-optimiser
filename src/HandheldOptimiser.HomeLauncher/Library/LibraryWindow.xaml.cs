@@ -71,6 +71,9 @@ public partial class LibraryWindow : Window, ILibraryHost
     private readonly TileGrid _grid;
     private readonly LibraryNavigationCoordinator _input;
 
+    // Hides the interface and pauses the trailer once the library has been left alone.
+    private readonly IdlePresenter _idle;
+
     private bool _scanning;
     private bool _tilesUnbound;
 
@@ -84,7 +87,7 @@ public partial class LibraryWindow : Window, ILibraryHost
 
         _notices = new NoticePresenter { Panel = (NoticePanel, NoticePanelText), InFront = () => IsActive };
         _backdrop = new BackdropPresenter(BackdropFront, BackdropBack, BackdropVideo, BackdropVideoShade, _state, _options, _navigation, () => _layouts.IsBrowsing,
-            new TrailerProgressUi(TrailerDownloadPill, TrailerDownloadText, TrailerDownloadTrack, TrailerDownloadFill));
+            new TrailerProgressUi(TrailerDownloadPill, TrailerDownloadIcon, TrailerDownloadText, TrailerDownloadTrack, TrailerDownloadFill));
         _menu = new MenuPresenter(Menu, _navigation, _notices, () => _layouts.IsOldSchool, () => RestoreFocus());
         _search = new SearchPresenter(TopBar, _navigation, _state, _options, () => new WindowInteropHelper(this).Handle,
             ShowFound, ApplyFilter, leaving => RestoreFocus(leaving), IsTopBarButton);
@@ -158,7 +161,14 @@ public partial class LibraryWindow : Window, ILibraryHost
         };
         _topBar.PowerPressed += _power.Open;
 
-        _gamepad = new GamepadInput(Dispatcher);
+        // Made before the keys are listened to below, so the key that wakes the library goes no further.
+        _idle = new IdlePresenter(
+            new IdleParts(this, [BannerArea, OpenCard, Scroller, DealsDock, EmptyText, HintBar, ConsoleSpace.Floor], TopBar,
+                TopBar.TopBarCentre, ConsoleSpace),
+            _navigation, _backdrop, _deals);
+        _settings.IdleChanged += _idle.Start;
+
+        _gamepad = new GamepadInput(Dispatcher) { Held = _idle.Input };
         _gamepad.Navigate += _input.Navigate;
         _gamepad.Pressed += _input.Press;
 
@@ -181,6 +191,7 @@ public partial class LibraryWindow : Window, ILibraryHost
         Closed += (_, _) => EndSession();
         Closed += (_, _) => _gamepad.Stop();
         Closed += (_, _) => _clock.Stop();
+        Closed += (_, _) => _idle.Stop();
         Closed += (_, _) => _continue.StopSettle();
         Closed += (_, _) => _layouts.StopWatching();
         Closed += (_, _) => _play.StopWatchingWake();
@@ -242,6 +253,7 @@ public partial class LibraryWindow : Window, ILibraryHost
         if (!_play.DisplayOff)
         {
             _gamepad.Start();
+            _idle.Start();
         }
 
         _options.Reload();
@@ -300,6 +312,7 @@ public partial class LibraryWindow : Window, ILibraryHost
         _navigation.Leave();
         _gamepad.Stop();
         _clock.Stop();
+        _idle.Stop();
         _continue.StopSettle();
         Notice = string.Empty;
         _menu.Close();
@@ -796,7 +809,11 @@ public partial class LibraryWindow : Window, ILibraryHost
     /// The Armoury Crate button, passed on by a second start of the launcher. Pressed while the library is
     /// in front it sends the player back, as Armoury Crate did; otherwise it brings the library forward.
     /// </summary>
-    public void OnArmouryCrateButton() => _play.OnArmouryCrateButton();
+    public void OnArmouryCrateButton()
+    {
+        _idle.Input();
+        _play.OnArmouryCrateButton();
+    }
 
     /// <summary>
     /// Takes the foreground for this window. Started by TDP Engine's service, the library does not own it,
@@ -819,6 +836,7 @@ public partial class LibraryWindow : Window, ILibraryHost
     {
         _gamepad.Stop();
         _clock.Stop();
+        _idle.Stop();
         _oldSchool.DisplayOff = true;
         _oldSchool.UpdateRenderMode();
         _backdrop.Clear();
@@ -834,6 +852,7 @@ public partial class LibraryWindow : Window, ILibraryHost
         _oldSchool.UpdateRenderMode();
         _backdrop.Reload();
         _deals.Drift();
+        _idle.Start();
         _topBar.Refresh();
     }
 

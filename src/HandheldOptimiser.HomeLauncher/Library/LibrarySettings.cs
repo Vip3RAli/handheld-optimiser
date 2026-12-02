@@ -24,13 +24,6 @@ internal enum ColourStrength
     Strong
 }
 
-/// <summary>Which end of the screen the artwork sits at; the game's colours fill the rest.</summary>
-internal enum ArtworkPosition
-{
-    Top,
-    Bottom
-}
-
 /// <summary>How soft the artwork behind the grid is.</summary>
 internal enum ArtworkBlur
 {
@@ -112,7 +105,6 @@ internal static class LibrarySettings
     private const string StrengthValue = "ColourStrength";
     private const string ArtworkKeyValue = "SteamGridDbKey";
     private const string BlurValue = "ArtworkBlur";
-    private const string PositionValue = "ArtworkPosition";
     private const string StatusValue = "StatusBar";
     private const string FilterValue = "StoreFilter";
     private const string QuickActionsValue = "QuickActions";
@@ -207,14 +199,6 @@ internal static class LibrarySettings
             ? blur
             : ArtworkBlur.Light;
         set => Write(BlurValue, value.ToString().ToLowerInvariant());
-    }
-
-    public static ArtworkPosition Position
-    {
-        get => string.Equals(Read(PositionValue), "bottom", StringComparison.OrdinalIgnoreCase)
-            ? ArtworkPosition.Bottom
-            : ArtworkPosition.Top;
-        set => Write(PositionValue, value.ToString().ToLowerInvariant());
     }
 
     /// <summary>Battery and Wi-Fi beside the clock.</summary>
@@ -596,6 +580,36 @@ internal static class LibrarySettings
     {
         get => ReadSwitch(DockedHudNowPlayingValue, on: true);
         set => WriteSwitch(DockedHudNowPlayingValue, value);
+    }
+
+    /// <summary>How long the library is left alone before it rests, in seconds. 0, the default, is never.</summary>
+    public static int IdleSeconds
+    {
+        get => ReadChoice("IdleSeconds", IdleClock.Delays, 0);
+        set => Write("IdleSeconds", value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>What is hidden while the library rests.</summary>
+    public static IdleInterface IdleInterface
+    {
+        get => Enum.TryParse<IdleInterface>(Read("IdleInterface"), ignoreCase: true, out var mode) && Enum.IsDefined(mode)
+            ? mode
+            : IdleInterface.Everything;
+        set => Write("IdleInterface", value.ToString().ToLowerInvariant());
+    }
+
+    /// <summary>Whether a game trailer pauses and gives way to the artwork while the library rests.</summary>
+    public static bool IdlePausesTrailers
+    {
+        get => ReadSwitch("IdlePausesTrailers");
+        set => WriteSwitch("IdlePausesTrailers", value);
+    }
+
+    /// <summary>How often the resting library moves on to another game's artwork, in seconds, or 0 for never.</summary>
+    public static int IdleArtworkSeconds
+    {
+        get => ReadChoice("IdleArtworkSeconds", IdleClock.ArtworkTimes, 60);
+        set => Write("IdleArtworkSeconds", value.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private static int ReadChoice(string name, int[] choices, int fallback) =>

@@ -44,7 +44,7 @@
 
         <local:TopBarView x:Name="TopBar" Grid.Row="0" />
 
-        <StackPanel Grid.Row="1">
+        <StackPanel x:Name="BannerArea" Grid.Row="1">
             <!-- A newer release is on GitHub. The controller reaches the same action in Settings. -->
             <Border x:Name="UpdateBanner" Margin="{DynamicResource BannerEdges}" Padding="18,8,8,8" CornerRadius="10"
                     Background="#222630" Visibility="Collapsed">
@@ -197,7 +197,7 @@
                     CornerRadius="16" BorderThickness="1" BorderBrush="#33FFFFFF" Background="#CC161920"
                     Padding="12,6" IsHitTestVisible="False" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                    <TextBlock x:Name="TrailerDownloadIcon" Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                Foreground="#CCFFFFFF" VerticalAlignment="Center" Margin="0,0,8,0" />
                     <TextBlock x:Name="TrailerDownloadText" Text="Finding trailer…" FontSize="13"
                                Foreground="#E6F2F3F5" VerticalAlignment="Center" />

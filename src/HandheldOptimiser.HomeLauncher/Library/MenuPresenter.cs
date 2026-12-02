@@ -202,7 +202,7 @@ internal sealed class MenuPresenter
         foreach (var list in new[]
         {
             view.GameItems, view.ProfileItems, view.RecommendedItems, view.SettingsItems, view.LibraryDisplayItems,
-            view.GamesAppsItems, view.SleepTweaksItems, view.BackgroundItems, view.DisplayItems, view.AddItems, view.PowerItems,
+            view.GamesAppsItems, view.SleepTweaksItems, view.BackgroundItems, view.IdleItems, view.DisplayItems, view.AddItems, view.PowerItems,
             view.QuickItems, view.WhilePlayingItems, view.AppsToCloseItems, view.RunningAppsItems, view.MaintenanceItems,
             view.StartupItems, view.EmulatorItems, view.TvItems, view.DockedHudItems, view.OwnedItems, view.DealsItems,
             view.AccountsItems, view.AchievementsItems, view.SaveSnapshotsItems, view.TagsItems, view.DownloadsItems,

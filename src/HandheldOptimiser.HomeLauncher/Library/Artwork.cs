@@ -45,7 +45,7 @@ internal static class Artwork
     // A game with no artwork today may get some later, but not so soon that every visit should ask.
     private static readonly TimeSpan RetryNotFoundAfter = TimeSpan.FromDays(7);
 
-    private static readonly string CacheDir = Path.Combine(
+    internal static readonly string CacheDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "HandheldOptimiser", "artwork");
 
@@ -157,6 +157,7 @@ internal static class Artwork
             // The store's details and trailers are looked up by the same title.
             StoreDetails.Forget(game);
             Trailers.Forget(game);
+            Wallpapers.Forget(game);
             return true;
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
@@ -192,6 +193,15 @@ internal static class Artwork
 
         return await Fetches.RunAsync(game.Key, () => FetchAsync(game, corrected, apiKey));
     }
+
+    /// <summary>Whether <see cref="FindAsync"/> would have to ask SteamGridDB for the game's banner.</summary>
+    public static bool IsDue(Game game) =>
+        !(SearchTitle(game) is null && game.HeroPath is { } hero && File.Exists(hero))
+        && !File.Exists(CachePath(game)) && HasApiKey && !RecentlyNotFound(NotFoundPath(game));
+
+    /// <summary>The same for <see cref="FindAnimatedAsync"/>.</summary>
+    public static bool IsAnimatedDue(Game game) =>
+        !File.Exists(AnimatedCachePath(game)) && HasApiKey && !RecentlyNotFound(NoAnimatedPath(game));
 
     /// <returns>The cached file, or null when there is no artwork or SteamGridDB could not be reached.</returns>
     private static async Task<string?> FetchAsync(Game game, string? corrected, string apiKey)
@@ -663,7 +673,7 @@ internal static class Artwork
             : [];
 
     /// <returns>The picture's bytes, or null with why: NotFound, or TryLater for the server's trouble.</returns>
-    private static async Task<(byte[]? Bytes, Fetched Result)> DownloadAsync(Uri url)
+    internal static async Task<(byte[]? Bytes, Fetched Result)> DownloadAsync(Uri url)
     {
         // No API key here: the images are public, and the key is only for the API.
         // The client's timeout stops at the headers, so the body has its own deadline.
@@ -758,6 +768,6 @@ internal static class Artwork
     private static string NoStoreCoverPath(Game game) => Path.Combine(CacheDir, FileName(game) + ".nostorecover");
 
     // Game keys look like "steam:620", and a colon cannot be in a file name.
-    private static string FileName(Game game) =>
+    internal static string FileName(Game game) =>
         string.Concat(game.Key.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 }
