@@ -81,16 +81,26 @@ internal sealed partial class MusicPlayerWindow : Window
         })();
         """;
 
+    /// <summary>
+    /// The times come from the page's own progress bar, which counts one song. The video element's clock can
+    /// run on from one song into the next, adding them up (seen in the widget, 2026-12-02). During an advert
+    /// the bar stays at nought, so the video's clock is used then, and when there is no bar.
+    /// </summary>
     private const string ReadState = """
         (() => {
           const video = document.querySelector('video');
           const data = navigator.mediaSession && navigator.mediaSession.metadata;
           const art = data && data.artwork && data.artwork.length ? data.artwork[data.artwork.length - 1].src : '';
+          const player = document.getElementById('movie_player');
+          const bar = document.getElementById('progress-bar');
+          const advert = !!player && player.classList.contains('ad-showing');
+          const length = bar && !advert ? Number(bar.getAttribute('aria-valuemax')) : 0;
+          const song = length > 0;
           return {
             title: data ? data.title : '', artist: data ? data.artist : '', art,
             playing: !!video && !video.paused,
-            position: video ? video.currentTime || 0 : 0,
-            duration: video && isFinite(video.duration) ? video.duration : 0
+            position: song ? Number(bar.getAttribute('aria-valuenow')) || 0 : video ? video.currentTime || 0 : 0,
+            duration: song ? length : video && isFinite(video.duration) ? video.duration : 0
           };
         })()
         """;
