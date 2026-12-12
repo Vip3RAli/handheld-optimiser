@@ -277,6 +277,19 @@ public sealed class DefaultRollbackTests
     }
 
     [Fact]
+    public void Power_plan_helper_reads_plans_natively_and_marks_detect_as_quick()
+    {
+        var tweak = PowerPlanHelper.CreateTweak(
+            "test.plan", "Test", "Desc", TweakCategory.Games, RiskLevel.Safe, null, false,
+            "54533251-82be-4824-96c1-47b60b740d00", "be337238-0d82-4146-a960-4f3749d470c7",
+            0, 0, 0, 0);
+
+        Assert.True(tweak.ScriptDetectIsQuick);
+        var plans = PowerPlanHelper.ReadPlansNative("54533251-82be-4824-96c1-47b60b740d00", "be337238-0d82-4146-a960-4f3749d470c7");
+        Assert.NotEmpty(plans);
+    }
+
+    [Fact]
     public async Task Armoury_crate_default_rollback_populates_stock_service_and_widget_defaults()
     {
         _registry.Set(RegistryRoot.LocalMachine, @"SYSTEM\CurrentControlSet\Services\AsusAppService", "Start", 4);

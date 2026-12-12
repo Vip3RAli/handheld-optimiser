@@ -35,7 +35,8 @@ public sealed class AppxService(LogService log, PowerShellRunner runner)
             """,
             "Enumerate installed and provisioned packages",
             ct,
-            echoScript: false);
+            echoScript: false,
+            logOutput: false);
 
         var userPackages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var provisioned = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
