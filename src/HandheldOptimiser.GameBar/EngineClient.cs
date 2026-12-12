@@ -8,6 +8,15 @@ using Windows.Data.Json;
 
 namespace HandheldOptimiser.GameBar
 {
+    /// <summary>One controllable screen's brightness (0..100%), as reported by TDP Engine.</summary>
+    internal sealed class DisplayBrightnessInfo
+    {
+        public string Id;
+        public string Name;
+        public int Brightness;
+        public bool IsBuiltIn;
+    }
+
     /// <summary>What the TDP Engine service said, or why it could not be asked.</summary>
     internal sealed class EngineStatus
     {
@@ -113,6 +122,9 @@ namespace HandheldOptimiser.GameBar
         /// <summary>The thumbstick light ring colour while replacing Armoury Crate.</summary>
         public string LightingColour;
 
+        /// <summary>Controllable displays and their current brightness (0..100%), empty when none are known.</summary>
+        public DisplayBrightnessInfo[] Displays = new DisplayBrightnessInfo[0];
+
         public static readonly EngineStatus Off = new EngineStatus();
 
         public static EngineStatus Failed(string error) => new EngineStatus { Error = error };
@@ -128,9 +140,19 @@ namespace HandheldOptimiser.GameBar
     {
         private const string PipePath = @"\\.\pipe\" + AutoTdpProtocol.PipeName;
 
-        public static EngineStatus Status()
+        /// <param name="wantDisplays">
+        /// True while the brightness sliders are on screen. Only then does the service read the displays, which
+        /// starts a program in the player's session each time.
+        /// </param>
+        public static EngineStatus Status(bool wantDisplays = false)
         {
-            var answer = Send(new JsonObject { [AutoTdpProtocol.Fields.Command] = JsonValue.CreateStringValue(AutoTdpProtocol.Status) }.Stringify());
+            var request = new JsonObject { [AutoTdpProtocol.Fields.Command] = JsonValue.CreateStringValue(AutoTdpProtocol.Status) };
+            if (wantDisplays)
+            {
+                request[AutoTdpProtocol.Fields.WantDisplays] = JsonValue.CreateBooleanValue(true);
+            }
+
+            var answer = Send(request.Stringify());
             return answer == null ? EngineStatus.Off : Read(answer);
         }
 
@@ -200,6 +222,15 @@ namespace HandheldOptimiser.GameBar
                 [AutoTdpProtocol.Fields.Command] = JsonValue.CreateStringValue(AutoTdpProtocol.SetRadeon),
                 [AutoTdpProtocol.Fields.RadeonFeature] = JsonValue.CreateStringValue(feature),
                 [AutoTdpProtocol.Fields.RadeonValue] = JsonValue.CreateNumberValue(value)
+            }.Stringify());
+
+        /// <summary>Sets a display's brightness (0..100%), starting the service if need be.</summary>
+        public static EngineStatus SetBrightness(string displayId, int level) =>
+            SendStarting(new JsonObject
+            {
+                [AutoTdpProtocol.Fields.Command] = JsonValue.CreateStringValue(AutoTdpProtocol.SetBrightness),
+                [AutoTdpProtocol.Fields.BrightnessDisplay] = JsonValue.CreateStringValue(displayId ?? string.Empty),
+                [AutoTdpProtocol.Fields.BrightnessLevel] = JsonValue.CreateNumberValue(Math.Max(0, Math.Min(100, level)))
             }.Stringify());
 
         public static EngineStatus SetCpuBoost(bool on)
@@ -467,8 +498,46 @@ namespace HandheldOptimiser.GameBar
                 BatteryCare = Flag(json, AutoTdpProtocol.Fields.BatteryCare),
                 PaddleAction = Text(json, AutoTdpProtocol.Fields.PaddleAction),
                 ControllerLighting = Text(json, AutoTdpProtocol.Fields.ControllerLighting),
-                LightingColour = Text(json, AutoTdpProtocol.Fields.LightingColour)
+                LightingColour = Text(json, AutoTdpProtocol.Fields.LightingColour),
+                Displays = ReadDisplays(json)
             };
+        }
+
+        private static DisplayBrightnessInfo[] ReadDisplays(JsonObject json)
+        {
+            if (!json.TryGetValue(AutoTdpProtocol.Fields.Displays, out var value) || value.ValueType != JsonValueType.Array)
+            {
+                return new DisplayBrightnessInfo[0];
+            }
+
+            var array = value.GetArray();
+            var list = new System.Collections.Generic.List<DisplayBrightnessInfo>(array.Count);
+            for (var i = 0; i < array.Count; i++)
+            {
+                if (array[i].ValueType != JsonValueType.Object)
+                {
+                    continue;
+                }
+
+                var item = array[i].GetObject();
+                var id = Text(item, AutoTdpProtocol.DisplayFields.Id);
+                var name = Text(item, AutoTdpProtocol.DisplayFields.Name);
+                var level = Number(item, AutoTdpProtocol.DisplayFields.Brightness);
+                if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name) || level == null)
+                {
+                    continue;
+                }
+
+                list.Add(new DisplayBrightnessInfo
+                {
+                    Id = id,
+                    Name = name,
+                    Brightness = Math.Max(0, Math.Min(100, (int)Math.Round(level.Value))),
+                    IsBuiltIn = Flag(item, AutoTdpProtocol.DisplayFields.IsBuiltIn) ?? false
+                });
+            }
+
+            return list.ToArray();
         }
 
         private static int[] Numbers(JsonObject json, string name)

@@ -74,6 +74,12 @@ internal static class Program
             return RunRadeon(args);
         }
 
+        // Display brightness for the widget, which TDP Engine starts as the player, reading what it prints.
+        if (args.Length > 0 && string.Equals(args[0], PowerService.DisplayBrightness.Argument, StringComparison.OrdinalIgnoreCase))
+        {
+            return RunBrightness(args);
+        }
+
         // Back paddle actions started by TDP Engine in the player's session.
         if (args.Contains("--keyboard", StringComparer.OrdinalIgnoreCase))
         {
@@ -220,6 +226,52 @@ internal static class Program
         }
 
         Console.Out.WriteLine(state.Format());
+        Console.Out.Flush();
+        return 0;
+    }
+
+    private static int RunBrightness(string[] args)
+    {
+        int? appliedLevel = null;
+        string? appliedId = null;
+
+        if (args.Length > 1)
+        {
+            var id = args[1];
+            int? level = args.Length > 2 && int.TryParse(args[2], System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : null;
+            if (!PowerService.DisplayBrightness.IsValidChange(id, level))
+            {
+                Log($"Display brightness: \"{id} {(args.Length > 2 ? args[2] : "")}\" is not a change this knows");
+                return 1;
+            }
+
+            Log($"Display brightness: setting {id} to {level!.Value}%");
+            if (!Library.DisplayBrightnessControl.Set(id, level.Value))
+            {
+                Log($"Display brightness: could not set {id} to {level.Value}%");
+                return 1;
+            }
+
+            appliedId = id;
+            appliedLevel = level.Value;
+        }
+
+        var displays = Library.DisplayBrightnessControl.ReadAll().ToList();
+        if (appliedId is not null && appliedLevel is { } target)
+        {
+            for (var i = 0; i < displays.Count; i++)
+            {
+                if (string.Equals(displays[i].Id, appliedId, StringComparison.OrdinalIgnoreCase))
+                {
+                    displays[i] = displays[i] with { Brightness = target };
+                }
+            }
+        }
+
+        Console.Out.WriteLine(PowerService.DisplayBrightness.FormatLine(displays));
         Console.Out.Flush();
         return 0;
     }

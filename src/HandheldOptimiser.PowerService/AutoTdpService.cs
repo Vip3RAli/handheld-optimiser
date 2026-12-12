@@ -52,6 +52,7 @@ internal sealed partial class AutoTdpService : ServiceBase
     private GpuMemoryHost _gpuMemory = new(null);
     private BatteryCareHost _batteryCare = new(null);
     private readonly RadeonHost _radeon = new();
+    private readonly DisplayBrightnessHost _brightness = new();
 
     // Auto or Manual, and the last manual choices, read once as the service starts.
     private readonly TdpEngineSettings _engine = new();

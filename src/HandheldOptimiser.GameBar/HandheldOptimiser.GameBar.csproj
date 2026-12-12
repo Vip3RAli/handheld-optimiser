@@ -69,6 +69,12 @@
     <Compile Include="TdpWidget.Music.cs">
       <DependentUpon>TdpWidget.xaml</DependentUpon>
     </Compile>
+    <Compile Include="TdpWidget.Display.cs">
+      <DependentUpon>TdpWidget.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="TdpWidget.Brightness.cs">
+      <DependentUpon>TdpWidget.xaml</DependentUpon>
+    </Compile>
     <Compile Include="EngineClient.cs" />
     <Compile Include="MusicClient.cs" />
     <Compile Include="StepSlider.cs" />
