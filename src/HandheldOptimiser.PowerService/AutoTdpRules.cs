@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -129,6 +130,113 @@ internal static class AutoTdpRules
         !string.IsNullOrEmpty(programPath)
         && !string.IsNullOrEmpty(suppressedFolder)
         && GameLock.InFolders(programPath, [suppressedFolder]);
+
+    /// <summary>What an Auto session started for a game launched outside the library should run with.</summary>
+    public sealed record OutsideLaunchSettings(bool Enabled, int TargetFps, int StartWatts);
+
+    /// <summary>Finds the library game key for an install folder from saved "folder\tkey" pairs.</summary>
+    public static string? GameKeyForFolder(string? folder, IEnumerable<string>? folderKeys)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || folderKeys is null)
+        {
+            return null;
+        }
+
+        var normalised = folder.TrimEnd('\\', '/');
+        foreach (var entry in folderKeys)
+        {
+            var tab = entry.IndexOf('\t');
+            if (tab <= 0 || tab >= entry.Length - 1)
+            {
+                continue;
+            }
+
+            var entryFolder = entry.AsSpan(0, tab).TrimEnd("\\/");
+            if (entryFolder.Equals(normalised.AsSpan(), StringComparison.OrdinalIgnoreCase))
+            {
+                return entry[(tab + 1)..];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A whole number from a library registry value. The library writes its settings as text ("60"), and
+    /// counters such as learned watts as DWORDs, so both are read. Null when it is neither.
+    /// </summary>
+    public static int? RegistryNumber(object? value) => value switch
+    {
+        int number => number,
+        string text when int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) => parsed,
+        _ => null
+    };
+
+    /// <summary>
+    /// The frame rate a game started outside the library is held at when it has no profile of its own: the
+    /// library's own TDP Engine frame rate when one is set, otherwise the one the widget's Auto mode uses.
+    /// The library's 0 means it has no frame rate of its own, not that Auto is off, so it never stops Auto.
+    /// </summary>
+    public static int OutsideLaunchFps(object? libraryValue, int engineFps) =>
+        RegistryNumber(libraryValue) is int fps && fps > 0
+            ? Math.Clamp(fps, AutoTdpProtocol.LowestFps, AutoTdpProtocol.HighestFps)
+            : engineFps;
+
+    /// <summary>The library's temperature limit for a game started outside it, or 0 for the service's own.</summary>
+    public static int OutsideLaunchTemperature(object? libraryValue) =>
+        RegistryNumber(libraryValue) is int degrees && degrees > 0 ? degrees : 0;
+
+    /// <summary>Reads the fps=... token from a saved library game profile string (0 for "off", null when unset).</summary>
+    public static int? ParseProfileFps(string? profileText)
+    {
+        if (string.IsNullOrWhiteSpace(profileText))
+        {
+            return null;
+        }
+
+        foreach (var part in profileText.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!part.StartsWith("fps=", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var value = part["fps=".Length..];
+            if (string.Equals(value, "off", StringComparison.OrdinalIgnoreCase))
+            {
+                return 0;
+            }
+
+            if (int.TryParse(value, out var fps) && fps > 0)
+            {
+                return Math.Clamp(fps, AutoTdpProtocol.LowestFps, AutoTdpProtocol.HighestFps);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Resolves the target FPS and learned starting wattage for a game launched outside the library,
+    /// honouring an explicit per-game or power-source "fps=off" override.
+    /// </summary>
+    public static OutsideLaunchSettings ResolveOutsideLaunch(
+        string? sharedProfile, string? batteryProfile, string? pluggedProfile,
+        bool onBattery, int fallbackFps, int learnedWatts)
+    {
+        var specificFps = ParseProfileFps(onBattery ? batteryProfile : pluggedProfile);
+        var sharedFps = ParseProfileFps(sharedProfile);
+        var profileFps = specificFps ?? sharedFps;
+        if (profileFps == 0)
+        {
+            return new OutsideLaunchSettings(Enabled: false, TargetFps: 0, StartWatts: 0);
+        }
+
+        var startWatts = learnedWatts is >= AutoTdpProtocol.LowestWatts and <= AutoTdpProtocol.HighestWatts
+            ? learnedWatts
+            : 0;
+        return new OutsideLaunchSettings(Enabled: true, TargetFps: profileFps ?? fallbackFps, StartWatts: startWatts);
+    }
 
     /// <summary>
     /// One line from the pipe, read no further than a limit so a client cannot make the service hold an

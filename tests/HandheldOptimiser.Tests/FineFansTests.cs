@@ -143,4 +143,14 @@ public class FineFansTests
         Assert.Equal(10, fans.Pick(Start.AddSeconds(1), 85, 10, Top, Limit, boost: false));
         Assert.Equal(10, fans.Pick(Start.AddSeconds(60), null, 10, Top, Limit, boost: false));
     }
+
+    [Fact]
+    public void A_fast_temperature_surge_lifts_the_fans_early()
+    {
+        var fans = new FineFans();
+        Assert.Equal(3, fans.Pick(Start, 65, 15, Top, Limit, boost: false));
+
+        // +6 °C in 3 seconds: 71 °C alone wants step 6, plus 2 early steps -> step 8.
+        Assert.Equal(8, fans.Pick(Start.AddSeconds(3), 71, 15, Top, Limit, boost: false));
+    }
 }

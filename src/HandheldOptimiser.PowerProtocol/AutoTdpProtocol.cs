@@ -19,6 +19,11 @@ internal static partial class AutoTdpProtocol
     /// </summary>
     public const string LibrarySettingsKey = @"Software\HandheldOptimiser\HomeApp";
     public const string GameFoldersValue = "GameFolders";
+    public const string GameFolderKeysValue = "GameFolderKeys";
+    public const string ProfilesSubKey = "Profiles";
+    public const string LearnedWattsSubKey = "AutoTdp";
+    public const string LibraryAutoTdpFpsValue = "AutoTdpFps";
+    public const string LibraryAutoTdpTempValue = "AutoTdpTemperature";
 
     /// <summary>
     /// Where the service keeps the controller settings, in HKLM so they hold before anyone signs in.
@@ -107,7 +112,7 @@ internal static partial class AutoTdpProtocol
 
 [JsonSerializable(typeof(AutoTdpRequest))]
 [JsonSerializable(typeof(AutoTdpStatus))]
-internal partial class AutoTdpJsonContext : JsonSerializerContext
+internal sealed partial class AutoTdpJsonContext : JsonSerializerContext
 {
 }
 

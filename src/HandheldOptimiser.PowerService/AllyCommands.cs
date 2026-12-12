@@ -126,6 +126,21 @@ internal static class AllyCommands
         _ => DefaultColour
     };
 
+    /// <summary>
+    /// The feature report that sets the Ally controller's LED power-state flags
+    /// (bit 0 boot, bit 1 awake, bit 2 sleep, bit 3 shutdown).
+    /// </summary>
+    public static byte[] LightingPower(bool awake)
+    {
+        var report = new byte[FeatureLength];
+        report[0] = ReportId;
+        report[1] = 0xD1;
+        report[2] = 0x09;
+        report[3] = 0x01;
+        report[4] = awake ? (byte)0x02 : (byte)0x00;
+        return report;
+    }
+
     /// <summary>The feature report that sets the thumbstick light ring brightness (0 off, 1 low, 2 medium, 3 high).</summary>
     public static byte[] LightingBrightness(byte level)
     {
@@ -175,12 +190,20 @@ internal static class AllyCommands
         var mode = ParseLighting(lighting);
         if (mode == AutoTdpProtocol.LightingOff)
         {
-            return [LightingBrightness(0)];
+            return
+            [
+                LightingPower(awake: false),
+                LightingBrightness(0),
+                LightingColour(0, 0, 0),
+                LightingSet(),
+                LightingApply()
+            ];
         }
 
         var (r, g, b) = mode == AutoTdpProtocol.LightingBattery ? BatteryColour(batteryPercent) : Rgb(colour);
         return
         [
+            LightingPower(awake: true),
             LightingBrightness(BrightnessLevel(mode)),
             LightingColour(r, g, b),
             LightingSet(),

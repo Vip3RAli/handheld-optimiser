@@ -26,9 +26,12 @@ internal sealed class FineFans
     private const int HeavyBurstWatts = 35;
     private const int HeavyBurstStep = 8;
 
-    // A rise of the power limit this big this fast, or boost turning on, lifts the fans this many steps.
+    // A rise of the power limit this big this fast, a rapid temperature surge, or boost turning on lifts
+    // the fans this many steps before the chip reaches the temperature limit.
     private const int JumpWatts = 5;
     private static readonly TimeSpan JumpWindow = TimeSpan.FromSeconds(10);
+    private const int TempSpikeDegrees = 5;
+    private static readonly TimeSpan TempSpikeWindow = TimeSpan.FromSeconds(5);
     private const int EarlySteps = 2;
 
     // While boost is on, the fans never run below this step.
@@ -40,6 +43,7 @@ internal sealed class FineFans
     public const int StepDownMargin = 3;
 
     private readonly Queue<(DateTime At, int Watts)> _recentWatts = new();
+    private readonly Queue<(DateTime At, int Degrees)> _recentTemperatures = new();
     private int _step = -1;
     private bool _boost;
     private DateTime? _lowerSince;
@@ -54,9 +58,22 @@ internal sealed class FineFans
     {
         // Without a temperature it keeps what it has, or starts in the middle.
         var floor = Floor(now, watts, topWatts, boost);
-        var (wanted, keep) = temperature is { } degrees
-            ? (ForTemperature(degrees, temperatureLimit), ForTemperature(degrees + StepDownMargin, temperatureLimit))
-            : (Math.Max(_step, HighPowerStep), Math.Max(_step, HighPowerStep));
+        int wanted, keep;
+        if (temperature is { } degrees)
+        {
+            wanted = ForTemperature(degrees, temperatureLimit);
+            keep = ForTemperature(degrees + StepDownMargin, temperatureLimit);
+            if (TemperatureSpiked(now, degrees))
+            {
+                wanted = Math.Max(wanted + EarlySteps, Math.Max(_step, 0) + EarlySteps);
+                keep = Math.Max(keep, wanted);
+            }
+        }
+        else
+        {
+            wanted = Math.Max(_step, HighPowerStep);
+            keep = Math.Max(_step, HighPowerStep);
+        }
 
         Step(now, Math.Clamp(Math.Max(wanted, floor), 0, Steps), Math.Clamp(Math.Max(keep, floor), 0, Steps));
         return _step;
@@ -121,6 +138,24 @@ internal sealed class FineFans
 
         _recentWatts.Enqueue((now, watts));
         return jumped;
+    }
+
+    /// <summary>Whether the processor heated by <see cref="TempSpikeDegrees"/> within <see cref="TempSpikeWindow"/>. Counts once.</summary>
+    private bool TemperatureSpiked(DateTime now, int degrees)
+    {
+        while (_recentTemperatures.Count > 0 && now - _recentTemperatures.Peek().At > TempSpikeWindow)
+        {
+            _recentTemperatures.Dequeue();
+        }
+
+        var spiked = _recentTemperatures.Count > 0 && degrees - _recentTemperatures.Min(reading => reading.Degrees) >= TempSpikeDegrees;
+        if (spiked)
+        {
+            _recentTemperatures.Clear();
+        }
+
+        _recentTemperatures.Enqueue((now, degrees));
+        return spiked;
     }
 
     /// <param name="wanted">The step the temperature and power want now, which the fans rise to at once.</param>

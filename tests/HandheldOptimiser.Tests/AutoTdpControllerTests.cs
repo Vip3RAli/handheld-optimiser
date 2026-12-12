@@ -591,4 +591,42 @@ public class AutoTdpControllerTests
         // With 1 -> 2 -> 4 minute backoff, at most 3 StepUp probes happen in the remaining ~9 minutes (instead of 9).
         Assert.True(lateProbes <= 4, $"Too many StepUp probes: {lateProbes}");
     }
+
+    [Fact]
+    public void Further_raises_do_not_reset_bounced_floor_backoff_to_30_seconds()
+    {
+        var controller = new AutoTdpController(Sixty, startWatts: 22);
+
+        // Settles near 20 W (3.05 fps/W -> 61 fps at 20 W, 57.95 fps at 19 W), bounces once at 19 W -> 60s hold,
+        // then briefly needs 21 W for a heavier fight at t=95..110s without resetting the hold back to 30s.
+        var watts = Run(controller, 600, (second, w) =>
+            second is >= 95 and < 110 ? 2.86 * w : 3.05 * w);
+
+        var lateChanges = Changes(watts.TakeLast(300));
+        Assert.True(lateChanges <= 8, $"Expected calm floor hold, saw {lateChanges} changes in last 5 minutes");
+    }
+
+    [Fact]
+    public void Loading_screen_heat_spikes_cut_power_immediately_without_capping_match_for_ten_minutes()
+    {
+        var controller = new AutoTdpController(Sixty, startWatts: 25);
+
+        // Two 0-fps loading spikes to 82 °C within a minute, then cool gameplay needing all 30 W.
+        var watts = Run(controller, 320,
+            (second, w) => second < 40 ? 0 : 1.9 * w,
+            (second, _) => second is (< 6) or (>= 25 and < 31) ? 82 : 70);
+
+        Assert.True(watts[5] < 25, "Did not cut power during hot loading screen");
+        Assert.Equal(30, watts[^1]);
+    }
+
+    [Fact]
+    public void Near_temperature_limit_holds_power_instead_of_pushing_into_overshoot()
+    {
+        var controller = new AutoTdpController(Sixty, startWatts: 20);
+        var watts = Run(controller, 20, (_, w) => 2.0 * w, (_, _) => 79);
+
+        Assert.All(watts, w => Assert.Equal(20, w));
+        Assert.Equal(AutoTdpState.Holding, controller.State);
+    }
 }

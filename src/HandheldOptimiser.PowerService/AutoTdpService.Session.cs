@@ -377,19 +377,63 @@ internal sealed partial class AutoTdpService
     /// rather than from a shared file, so no other account can say what counts as a game.
     /// </summary>
     /// <returns>The folders, or null when the library has not saved any or they cannot be read.</returns>
-    private static string[]? ClientGameFolders(int processId)
+    private static string[]? ClientGameFolders(int processId) =>
+        WithPlayerLibraryKey<string[]?>(processId, key => key?.GetValue(AutoTdpProtocol.GameFoldersValue) is string[] folders
+            ? [.. folders.Where(folder => !string.IsNullOrWhiteSpace(folder))]
+            : null);
+
+    /// <summary>
+    /// Reads a game's saved profile target FPS, learned starting wattage, and library temperature limit from
+    /// the player's own registry hive when Auto mode detects a game started outside the library.
+    /// </summary>
+    private static (AutoTdpRules.OutsideLaunchSettings Launch, int TemperatureLimit) ClientOutsideLaunch(
+        int processId, string? folder, bool onBattery, int engineFallbackFps)
+    {
+        var fallback = (new AutoTdpRules.OutsideLaunchSettings(true, engineFallbackFps, 0), 0);
+        return WithPlayerLibraryKey<(AutoTdpRules.OutsideLaunchSettings, int)?>(processId, key =>
+        {
+            if (key is null)
+            {
+                return fallback;
+            }
+
+            // The library saves these two as text, so they are read as either text or a number.
+            var libraryFps = AutoTdpRules.OutsideLaunchFps(key.GetValue(AutoTdpProtocol.LibraryAutoTdpFpsValue), engineFallbackFps);
+            var temperatureLimit = AutoTdpRules.OutsideLaunchTemperature(key.GetValue(AutoTdpProtocol.LibraryAutoTdpTempValue));
+
+            var folderKeys = key.GetValue(AutoTdpProtocol.GameFolderKeysValue) as string[];
+            var gameKey = AutoTdpRules.GameKeyForFolder(folder, folderKeys);
+            if (gameKey is null)
+            {
+                return (new AutoTdpRules.OutsideLaunchSettings(true, libraryFps, 0), temperatureLimit);
+            }
+
+            using var profiles = key.OpenSubKey(AutoTdpProtocol.ProfilesSubKey);
+            var shared = profiles?.GetValue(gameKey) as string;
+            var battery = profiles?.GetValue($"{gameKey}@battery") as string;
+            var plugged = profiles?.GetValue($"{gameKey}@plugged") as string;
+
+            using var learnedKey = key.OpenSubKey(AutoTdpProtocol.LearnedWattsSubKey);
+            var learned = learnedKey?.GetValue(gameKey) is int watts ? watts : 0;
+
+            var resolved = AutoTdpRules.ResolveOutsideLaunch(shared, battery, plugged, onBattery, libraryFps, learned);
+            return (resolved, temperatureLimit);
+        }) ?? fallback;
+    }
+
+    private static T WithPlayerLibraryKey<T>(int processId, Func<RegistryKey?, T> read)
     {
         var process = OpenProcess(QueryLimitedInformation, false, (uint)processId);
         if (process == 0)
         {
-            return null;
+            return default!;
         }
 
         try
         {
             if (!OpenProcessToken(process, TokenQuery, out var token))
             {
-                return null;
+                return default!;
             }
 
             try
@@ -397,9 +441,7 @@ internal sealed partial class AutoTdpService
                 // The widget's token is an app container's, but its user is still the player.
                 using var identity = new WindowsIdentity(token);
                 using var key = Registry.Users.OpenSubKey($@"{identity.User}\{AutoTdpProtocol.LibrarySettingsKey}");
-                return key?.GetValue(AutoTdpProtocol.GameFoldersValue) is string[] folders
-                    ? [.. folders.Where(folder => !string.IsNullOrWhiteSpace(folder))]
-                    : null;
+                return read(key);
             }
             finally
             {
@@ -409,7 +451,7 @@ internal sealed partial class AutoTdpService
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException or ArgumentException)
         {
             Log.Write($"Could not read the library's game folders: {ex.Message}");
-            return null;
+            return default!;
         }
         finally
         {

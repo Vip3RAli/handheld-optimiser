@@ -121,4 +121,19 @@ public class DynamicFansTests
         Assert.DoesNotContain(AutoTdpProtocol.DynamicFans, AutoTdpProtocol.FanCurves);
         Assert.Null(FanCurves.For(AutoTdpProtocol.DynamicFans));
     }
+
+    [Fact]
+    public void Hovering_just_below_full_threshold_keeps_full_instead_of_surging_every_30_seconds()
+    {
+        var fans = new DynamicFans();
+        Assert.Equal(AutoTdpProtocol.FullFans, fans.Pick(At(0), 77, 25, MaxWatts, Limit));
+
+        // 75 °C is only 2 °C below 77 °C (within the 3 °C margin), so it stays on Full past 30 seconds.
+        Assert.Equal(AutoTdpProtocol.FullFans, fans.Pick(At(1), 75, 25, MaxWatts, Limit));
+        Assert.Equal(AutoTdpProtocol.FullFans, fans.Pick(At(45), 75, 25, MaxWatts, Limit));
+
+        // 73 °C clears the 3 °C margin: drops to Cool after 30 seconds.
+        Assert.Equal(AutoTdpProtocol.FullFans, fans.Pick(At(46), 73, 25, MaxWatts, Limit));
+        Assert.Equal(AutoTdpProtocol.CoolFans, fans.Pick(At(76), 73, 25, MaxWatts, Limit));
+    }
 }

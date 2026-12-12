@@ -12,6 +12,8 @@ internal static class PowerLimits
 {
     public const int AcSlowBoostCeiling = 43;
     public const int AcFastBoostCeiling = 53;
+    public const int AcBoostCutBelowLimit = 3;
+    public const int AcBoostResumeBelowLimit = 7;
 
     /// <summary>The range with the power limit as its top, kept between the bottom and the highest allowed.</summary>
     public static AutoTdpSettings WithTop(AutoTdpSettings settings, int powerLimit) =>
@@ -34,11 +36,20 @@ internal static class PowerLimits
         acBoostEnabled && controllerState is null or AutoTdpState.Waiting;
 
     /// <summary>
+    /// Updates whether AC boost bursts are thermally suppressed, cutting off at 3 degrees under the limit
+    /// and staying off until the processor cools to 7 degrees under it so bursts do not chatter across one degree.
+    /// </summary>
+    public static bool NextThermalCut(bool currentlyCut, int? temperature, int temperatureLimit) =>
+        temperature is not { } temp ? currentlyCut
+        : currentlyCut ? temp > temperatureLimit - AcBoostResumeBelowLimit
+        : temp >= temperatureLimit - AcBoostCutBelowLimit;
+
+    /// <summary>
     /// Computes the power envelope currently desired given AC boost state, power source, and thermal margin.
     /// </summary>
     public static PowerEnvelope DesiredEnvelope(int watts, bool acBoostEnabled, AutoTdpState? controllerState,
-        bool onBattery, int? temperature, int temperatureLimit) =>
-        Envelope(watts, AllowAcBoost(acBoostEnabled, controllerState), onBattery, temperature, temperatureLimit);
+        bool onBattery, int? temperature, int temperatureLimit, bool thermallyCut = false) =>
+        Envelope(watts, AllowAcBoost(acBoostEnabled, controllerState), onBattery, temperature, temperatureLimit, thermallyCut);
 
     /// <summary>
     /// Returns the active slow burst wattage while AC boost bursts are firing, so the fan controller ramps
@@ -54,9 +65,10 @@ internal static class PowerLimits
     /// plugged in with <paramref name="allowAcBoost"/> and thermal headroom, grants ASUS-style short bursts
     /// up to 43 W slow / 53 W fast for faster shader compilation and level loads.
     /// </summary>
-    public static PowerEnvelope Envelope(int watts, bool allowAcBoost, bool onBattery, int? temperature, int temperatureLimit)
+    public static PowerEnvelope Envelope(int watts, bool allowAcBoost, bool onBattery, int? temperature, int temperatureLimit,
+        bool thermallyCut = false)
     {
-        if (!allowAcBoost || onBattery || (temperature is { } temp && temp >= temperatureLimit - 3))
+        if (!allowAcBoost || onBattery || NextThermalCut(thermallyCut, temperature, temperatureLimit))
         {
             return new PowerEnvelope(watts, watts, watts);
         }
