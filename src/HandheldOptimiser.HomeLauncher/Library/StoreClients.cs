@@ -35,7 +35,32 @@ internal static class StoreClients
         new(GameStore.Ubisoft, "Ubisoft Connect", ["UbisoftConnect.exe", "upc.exe"])
     ];
 
+    // Launcher exes beyond All (which only names the ones CloseStoreAppLaterAsync closes), so a shortcut
+    // to another store's client is never mistaken for a game.
+    private static readonly HashSet<string> ExtraLauncherExeNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Battle.net Launcher.exe",
+        "EALauncher.exe",
+        "Origin.exe",
+        "Amazon Games.exe",
+        "heroic.exe"
+    };
+
     public static Client? For(GameStore store) => All.FirstOrDefault(c => c.Store == store);
+
+    /// <summary>Whether a path points to a store's own launcher executable rather than a game.</summary>
+    public static bool IsClientExecutable(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var fileName = Path.GetFileName(path.Trim().Trim('"'));
+        return fileName.Length > 0
+            && (All.Any(c => c.ExeNames.Any(exe => string.Equals(exe, fileName, StringComparison.OrdinalIgnoreCase)))
+                || ExtraLauncherExeNames.Contains(fileName));
+    }
 
     /// <summary>The store app a startup command starts, if it is one.</summary>
     public static Client? ForCommand(string command) =>

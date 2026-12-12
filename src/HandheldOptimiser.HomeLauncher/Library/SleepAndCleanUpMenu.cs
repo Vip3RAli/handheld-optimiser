@@ -573,6 +573,16 @@ internal sealed class SleepAndCleanUpMenu
                 _ = MeasureAsync();
             }
         }
+        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
+        {
+            Program.Log($"{name} failed: {ex.Message}");
+            _notices.Show($"{name} could not be completed.");
+            row.Tag = null;
+            if (ReferenceEquals(_menu.List, _view.MaintenanceItems))
+            {
+                RefreshMaintenance();
+            }
+        }
         finally
         {
             _cleaning.Remove(row);

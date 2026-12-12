@@ -41,29 +41,54 @@ internal static class GameBarControls
     /// need be. Should the link not open it, Win+G opens it on Home.
     /// </summary>
     /// <returns>False when Game Bar could not be opened either way.</returns>
-    public static bool Open()
+    public static Task<bool> OpenAsync(CancellationToken cancel = default) =>
+        OpenAsync(
+            AutoTdp.StatusAsync,
+            AutoTdp.SetControllerModeAsync,
+            AutoTdp.ReleaseControllerModeAsync,
+            ct => OpenOnWidgetAsync(GameBarState.IsOpen, Task.Delay, ct),
+            Native.PressWinG,
+            GameBarState.IsOpen,
+            Task.Delay,
+            cancel);
+
+    internal static async Task<bool> OpenAsync(
+        Func<Task<AutoTdpStatus?>> readStatus,
+        Func<string, bool, Task<AutoTdpStatus?>> setControllerMode,
+        Func<Task<AutoTdpStatus?>> releaseControllerMode,
+        Func<CancellationToken, Task<bool>> openOnWidget,
+        Func<bool> pressWinG,
+        Func<bool?> isOpen,
+        Func<TimeSpan, CancellationToken, Task> delay,
+        CancellationToken cancel = default)
     {
-        var hold = ModeWhileOpen(AutoTdp.StatusAsync().GetAwaiter().GetResult());
+        var hold = ModeWhileOpen(await readStatus().ConfigureAwait(false));
         if (hold is not null)
         {
-            _ = AutoTdp.SetControllerModeAsync(hold, temporary: true).GetAwaiter().GetResult();
+            _ = await setControllerMode(hold, true).ConfigureAwait(false);
         }
 
-        var opened = OpenOnWidget() || Native.PressWinG();
         if (hold is null)
         {
+            return await openOnWidget(cancel).ConfigureAwait(false) || pressWinG();
+        }
+
+        try
+        {
+            var opened = await openOnWidget(cancel).ConfigureAwait(false) || pressWinG();
+            if (opened)
+            {
+                await WaitWhileOpenAsync(isOpen, delay, cancel).ConfigureAwait(false);
+            }
+
             return opened;
         }
-
-        if (opened)
+        finally
         {
-            WaitWhileOpen();
+            // TDP Engine puts back the mode saved now, which the player may have changed in the widget meanwhile.
+            _ = await releaseControllerMode().ConfigureAwait(false);
+            Program.Log("Game Bar closed, so the controller is back in the mode the player chose");
         }
-
-        // TDP Engine puts back the mode saved now, which the player may have changed in the widget meanwhile.
-        _ = AutoTdp.ReleaseControllerModeAsync().GetAwaiter().GetResult();
-        Program.Log("Game Bar closed, so the controller is back in the mode the player chose");
-        return opened;
     }
 
     /// <summary>
@@ -71,7 +96,10 @@ internal static class GameBarControls
     /// still open nothing, as the plain ms-gamebar: link did on the Ally, so it counts only once Game Bar
     /// has the input, or when Windows will not say.
     /// </summary>
-    private static bool OpenOnWidget()
+    private static async Task<bool> OpenOnWidgetAsync(
+        Func<bool?> isOpen,
+        Func<TimeSpan, CancellationToken, Task> delay,
+        CancellationToken cancel)
     {
         try
         {
@@ -86,7 +114,7 @@ internal static class GameBarControls
         var started = Stopwatch.StartNew();
         while (started.Elapsed < OpenWait)
         {
-            switch (GameBarState.IsOpen())
+            switch (isOpen())
             {
                 case true:
                     Program.Log("Opened Game Bar on the TDP Engine widget");
@@ -95,7 +123,7 @@ internal static class GameBarControls
                     return true;
             }
 
-            Thread.Sleep(Poll);
+            await delay(Poll, cancel).ConfigureAwait(false);
         }
 
         Program.Log("Game Bar's link to the TDP Engine widget opened nothing, so Win+G is pressed instead");
@@ -106,17 +134,20 @@ internal static class GameBarControls
     /// Waits for Game Bar to open, then for it to close. Game Bar is never the window in front, so this asks
     /// Windows whether Game Bar has the input (see GameBarState). If Windows will not say, it stops waiting.
     /// </summary>
-    private static void WaitWhileOpen()
+    private static async Task WaitWhileOpenAsync(
+        Func<bool?> isOpen,
+        Func<TimeSpan, CancellationToken, Task> delay,
+        CancellationToken cancel)
     {
         var started = Stopwatch.StartNew();
-        while (GameBarState.IsOpen() == false && started.Elapsed < OpenWait)
+        while (isOpen() == false && started.Elapsed < OpenWait)
         {
-            Thread.Sleep(Poll);
+            await delay(Poll, cancel).ConfigureAwait(false);
         }
 
-        while (GameBarState.IsOpen() == true && started.Elapsed < LongestOpen)
+        while (isOpen() == true && started.Elapsed < LongestOpen)
         {
-            Thread.Sleep(Poll);
+            await delay(Poll, cancel).ConfigureAwait(false);
         }
     }
 }

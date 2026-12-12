@@ -350,9 +350,14 @@ internal static class SameGame
     /// <summary>
     /// The games with every later copy of a game on another store left out, and each kept one's other copies.
     /// Two games of one name on the same store are both kept: they are different games, or different editions.
+    /// A real store install replaces an earlier shortcut of the same name so a shortcut never takes over the tile.
     /// </summary>
-    public static (List<T> Games, Dictionary<T, List<T>> Others) Merge<T>(List<T> games, Func<T, string> title, Func<T, string> store,
-        Func<T, bool> mergeable) where T : class
+    public static (List<T> Games, Dictionary<T, List<T>> Others) Merge<T>(
+        List<T> games,
+        Func<T, string> title,
+        Func<T, string> store,
+        Func<T, bool> mergeable,
+        Func<T, bool>? shortcut = null) where T : class
     {
         var kept = new List<T>();
         var others = new Dictionary<T, List<T>>(ReferenceEqualityComparer.Instance);
@@ -360,17 +365,45 @@ internal static class SameGame
         foreach (var game in games)
         {
             var key = mergeable(game) ? Key(title(game)) : "";
-            if (key.Length > 0 && first.TryGetValue(key, out var keeper)
-                && store(keeper) != store(game)
-                && !(others.TryGetValue(keeper, out var already) && already.Any(o => store(o) == store(game))))
+            if (key.Length > 0 && first.TryGetValue(key, out var keeper))
             {
-                if (!others.TryGetValue(keeper, out var list))
+                var isShortcut = shortcut is not null && shortcut(game);
+                var keeperIsShortcut = shortcut is not null && shortcut(keeper);
+
+                // A real store install takes the slot of an earlier shortcut, moving the shortcut into its Options menu.
+                if (keeperIsShortcut && !isShortcut && store(keeper) != store(game))
                 {
-                    others[keeper] = list = [];
+                    var slot = kept.FindIndex(k => ReferenceEquals(k, keeper));
+                    kept[slot] = game;
+                    first[key] = game;
+
+                    var moved = new List<T> { keeper };
+                    if (others.Remove(keeper, out var existing))
+                    {
+                        foreach (var copy in existing)
+                        {
+                            if (store(copy) != store(game) && moved.All(m => store(m) != store(copy)))
+                            {
+                                moved.Add(copy);
+                            }
+                        }
+                    }
+
+                    others[game] = moved;
+                    continue;
                 }
 
-                list.Add(game);
-                continue;
+                if (store(keeper) != store(game)
+                    && !(others.TryGetValue(keeper, out var already) && already.Any(o => store(o) == store(game))))
+                {
+                    if (!others.TryGetValue(keeper, out var list))
+                    {
+                        others[keeper] = list = [];
+                    }
+
+                    list.Add(game);
+                    continue;
+                }
             }
 
             if (key.Length > 0)

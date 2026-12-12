@@ -161,9 +161,9 @@ internal sealed class TopBarPresenter
     /// <summary>The newer release a check found, or null.</summary>
     public Version? Update { get; private set; }
 
-    public async Task CheckForUpdateAsync()
+    public async Task CheckForUpdateAsync(bool force = false)
     {
-        if (DateTime.UtcNow - _lastUpdateCheck < UpdateCheckEvery)
+        if (!force && DateTime.UtcNow - _lastUpdateCheck < UpdateCheckEvery)
         {
             return;
         }

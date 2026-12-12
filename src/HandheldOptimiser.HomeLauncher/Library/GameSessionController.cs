@@ -25,7 +25,7 @@ namespace HandheldOptimiser.HomeLauncher.Library;
 ///
 /// And the Armoury Crate button, passed on by a second start of the launcher.
 /// </summary>
-internal sealed class GameSessionController
+internal sealed partial class GameSessionController
 {
     // Guards against a second A press starting the game twice while its store client wakes up.
     private static readonly TimeSpan LaunchCooldown = TimeSpan.FromSeconds(5);
@@ -57,6 +57,9 @@ internal sealed class GameSessionController
         _screenOff = screenOff;
         _screenOn = screenOn;
         _showLibrary = showLibrary;
+
+        // Made active again, the library is at the top of the Z-order, so it is no longer lowered.
+        _window.Activated += (_, _) => _libraryLowered = false;
     }
 
     /// <summary>Told when the active game's running or Quick Resume paused state changes.</summary>
@@ -107,7 +110,7 @@ internal sealed class GameSessionController
     {
         SyncTileStates();
         _ = ResumeGameAsync();
-        if (!_resuming && !JustWoke)
+        if (!_resuming && !JustWoke && !IsAwaitingInitialGameFocus)
         {
             PauseOnReturn();
         }
@@ -123,8 +126,12 @@ internal sealed class GameSessionController
         _ = ShowAutoTdpAsync();
     }
 
-    /// <summary>The player asked for the library, so waking up does not send them back to their game.</summary>
-    public void ForgetWake() => _wokeAt = null;
+    /// <summary>The player asked for the library, so waking up or initial launch does not send them back to their game.</summary>
+    public void ForgetWake()
+    {
+        _wokeAt = null;
+        CancelLaunchFocus();
+    }
 
     // ===== Launching =====
 
@@ -313,7 +320,7 @@ internal sealed class GameSessionController
 
         if (!profile.IsEmpty || effectiveChill is not null || effectiveChillFps is not null)
         {
-            ApplyProfile(tile.Game, profile, effectiveChill, effectiveChillFps);
+            ApplyProfile(tile.Game, profile, effectiveChill, effectiveChillFps, isDocked);
         }
 
         StartSession(tile.Game, storeWasOpen, profile.CloseApps ?? LibrarySettings.GameMode,
@@ -333,6 +340,36 @@ internal sealed class GameSessionController
 
     private GameSession? _session;
     private bool _sessionStoreWasOpen;
+    private LaunchFocus? _launchFocus;
+    private CancellationTokenSource? _launchFocusCts;
+
+    // Set while the library sits at the bottom of the Z-order because Windows would not put a starting game
+    // in front of it. Until it is put back behind the game, closing the game would show whatever window is
+    // next (a store's app, say) rather than the library, as it always had.
+    private bool _libraryLowered;
+
+    private bool IsAwaitingInitialGameFocus => _launchFocus is { IsDone: false, GameReachedFront: false };
+
+    /// <summary>Stops watching for the newly launched game to take the front.</summary>
+    public void CancelLaunchFocus()
+    {
+        if (_launchFocusCts is { } cts)
+        {
+            _launchFocusCts = null;
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            cts.Dispose();
+        }
+
+        _launchFocus?.Cancel();
+        _launchFocus = null;
+    }
 
     // The game TDP Engine is holding, or setting the fans for, or null.
     private Game? _autoTdpGame;
@@ -394,6 +431,101 @@ internal sealed class GameSessionController
         if (session.CanFollow)
         {
             _ = FollowAsync(session);
+            _ = WatchLaunchFocusAsync(session);
+        }
+    }
+
+    private async Task WatchLaunchFocusAsync(GameSession session)
+    {
+        CancelLaunchFocus();
+        var tracker = new LaunchFocus(DateTime.UtcNow);
+        var cts = new CancellationTokenSource();
+        _launchFocus = tracker;
+        _launchFocusCts = cts;
+        nint lastSwitched = 0;
+
+        try
+        {
+            while (ReferenceEquals(_session, session) && !tracker.IsDone && !cts.IsCancellationRequested)
+            {
+                await Task.Delay(LaunchFocus.PollInterval, cts.Token);
+                if (!ReferenceEquals(_session, session) || cts.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                var libraryInFront = _window.IsActive;
+                var libraryHandle = new WindowInteropHelper(_window).Handle;
+                var fg = Native.ForegroundWindow();
+
+                var fgIsGame = false;
+                if (!libraryInFront && fg != 0)
+                {
+                    fgIsGame = fg == lastSwitched
+                        || await Task.Run(() => session.OwnsProcess(Native.WindowProcess(fg)), cts.Token);
+                }
+
+                // The game made it in front, so the library goes back straight behind it.
+                if (_libraryLowered && fgIsGame)
+                {
+                    Native.PlaceBehind(libraryHandle, fg);
+                    _libraryLowered = false;
+                }
+
+                nint gameWindow = 0;
+                if (libraryInFront)
+                {
+                    gameWindow = await Task.Run(session.MainWindow, cts.Token);
+                }
+
+                if (!ReferenceEquals(_session, session) || cts.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                libraryInFront = _window.IsActive;
+                var action = tracker.Step(DateTime.UtcNow, libraryInFront, gameWindow, fg, fgIsGame);
+                if (action == LaunchFocusAction.SwitchToGame && gameWindow != 0)
+                {
+                    lastSwitched = gameWindow;
+                    if (Native.SwitchTo(gameWindow, libraryHandle))
+                    {
+                        Program.Log($"Brought {session.Game.Key} to the front");
+                    }
+                    else
+                    {
+                        // Windows kept the library in front, so it steps aside for the game to be seen.
+                        Native.SendToBack(libraryHandle);
+                        _libraryLowered = true;
+                        Program.Log($"Windows would not put {session.Game.Key} in front, so the library moved behind it");
+                    }
+                }
+                else if (action == LaunchFocusAction.Stop)
+                {
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
+        {
+            Program.Log($"Launch focus watch failed for {session.Game.Key}: {ex.Message}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_launchFocusCts, cts))
+            {
+                _launchFocusCts = null;
+            }
+
+            if (ReferenceEquals(_launchFocus, tracker))
+            {
+                _launchFocus = null;
+            }
+
+            cts.Dispose();
         }
     }
 
@@ -476,6 +608,7 @@ internal sealed class GameSessionController
     /// <summary>Stops following the current game, counting its time so far, for a new game starting.</summary>
     private void StopFollowing(bool wait = false)
     {
+        CancelLaunchFocus();
         if (_session is not { } session)
         {
             return;
@@ -504,6 +637,7 @@ internal sealed class GameSessionController
         }
 
         _sessionEnded = true;
+        CancelLaunchFocus();
         StopFollowing(wait: true);
         RestoreProfileSettings(wait: true);
 
@@ -513,7 +647,18 @@ internal sealed class GameSessionController
 
     private void OnSessionEnded(GameSession session)
     {
+        CancelLaunchFocus();
         _session = null;
+
+        // Still at the bottom from the game's start, so nothing would bring the library back by itself.
+        if (_libraryLowered)
+        {
+            _libraryLowered = false;
+            if (!_window.IsActive)
+            {
+                BringToFront();
+            }
+        }
 
         // Ended while paused, from Task Manager say: lets go of its processes.
         ResumeGame(session);
@@ -621,905 +766,4 @@ internal sealed class GameSessionController
     }
 
 
-    // ===== Per-game profiles =====
-
-    /// <summary>
-    /// Resolves the Radeon Chill override for launch: explicit per-game Chill=off or AntiLag=on wins;
-    /// otherwise an explicit Chill FPS cap, explicit Chill=on, or Auto TDP's Chill pairing applies.
-    /// </summary>
-    public static (bool? Chill, int? ChillFps) EffectiveChillTarget(
-        GameProfile profile, int autoTdpFps, bool autoTdpChillCap)
-    {
-        if (profile.Chill is false || profile.AntiLag is true)
-        {
-            return (profile.Chill, null);
-        }
-
-        if (profile.ChillFps is { } explicitFps)
-        {
-            return (true, explicitFps);
-        }
-
-        if (profile.Chill is true)
-        {
-            return (true, null);
-        }
-
-        if (autoTdpChillCap && autoTdpFps > 0)
-        {
-            return (true, autoTdpFps);
-        }
-
-        return (null, null);
-    }
-
-    /// <summary>The settings from before a profiled game started. Only what its profile changed is set.</summary>
-    private sealed record SavedSettings(Game Game, DateTime StartedAt, PowerMode? PowerMode, int? RefreshRate, int? Brightness,
-        Resolution? Resolution = null, string? CpuBoostMode = null, bool? AcBoostBursts = null, bool? FreeSync = null,
-        bool ControllerModeHeld = false, bool? Rsr = null, bool? Afmf = null, bool? AntiLag = null,
-        bool? Chill = null, int? ChillMin = null, int? ChillMax = null, bool? VariBright = null);
-
-    private SavedSettings? _saved;
-
-    /// <summary>Switches to a game's profile as it starts, keeping what it replaces.</summary>
-    private void ApplyProfile(Game game, GameProfile profile, bool? effectiveChill = null, int? effectiveChillFps = null)
-    {
-        PowerMode? savedMode = null;
-        if (profile.PowerMode is { } mode && PowerModes.Read() is { } currentMode && currentMode != mode)
-        {
-            if (PowerModes.Set(mode))
-            {
-                savedMode = currentMode;
-            }
-            else
-            {
-                Program.Log($"Could not switch to the power mode in {game.Key}'s profile");
-            }
-        }
-
-        Resolution? savedResolution = null;
-        int? savedRefresh = null;
-        var currentResolution = profile.Resolution is not null ? Resolutions.Read()?.Current : null;
-        // A new size can come with a different refresh rate, so the rate is kept to put back as well.
-        var currentRefresh = profile.RefreshRate is not null || currentResolution is not null ? RefreshRates.Read()?.Current : null;
-
-        // Change size and refresh rate in one temporary mode switch whenever both change so there is one flicker,
-        // and never write temporary per-game modes to the registry in case the game or device loses power.
-        var refreshApplied = false;
-        if (profile.Resolution is { } size && currentResolution is not null && currentResolution != size)
-        {
-            int? requestedRefresh = profile.RefreshRate is { } hz && currentRefresh != hz ? hz : null;
-            if (Resolutions.Set(size, requestedRefresh, persist: false) is { } sizeError)
-            {
-                Program.Log($"Could not switch to the resolution in {game.Key}'s profile: {sizeError}");
-            }
-            else
-            {
-                savedResolution = currentResolution;
-                savedRefresh = currentRefresh;
-                refreshApplied = requestedRefresh is not null;
-            }
-        }
-
-        if (!refreshApplied && profile.RefreshRate is { } hertz && currentRefresh is not null && currentRefresh != hertz)
-        {
-            if (RefreshRates.Set(hertz, persist: false) is { } error)
-            {
-                Program.Log($"Could not switch to the refresh rate in {game.Key}'s profile: {error}");
-            }
-            else
-            {
-                savedRefresh ??= currentRefresh;
-            }
-        }
-
-        _saved = new SavedSettings(game, DateTime.UtcNow, savedMode, savedRefresh, null, savedResolution);
-
-        if (profile.Brightness is { } level)
-        {
-            _ = ApplyProfileBrightnessAsync(game, level);
-        }
-
-        if (profile.CpuBoostMode is not null || profile.AcBoostBursts is not null
-            || profile.FreeSync is not null || profile.ControllerMode is not null
-            || profile.Rsr is not null || profile.Afmf is not null
-            || profile.AntiLag is not null || profile.VariBright is not null
-            || effectiveChill is not null || effectiveChillFps is not null)
-        {
-            _ = ApplyProfilePowerServiceAsync(game, profile, effectiveChill, effectiveChillFps);
-        }
-
-        Program.Log($"Switched to {game.Key}'s profile");
-    }
-
-    private async Task ApplyProfileBrightnessAsync(Game game, int level)
-    {
-        // WMI is slow, so the reading and the change both happen off the UI thread.
-        var before = await Task.Run(() => Brightness.Read() is { } now && now != level && Brightness.Set(level) ? now : (int?)null);
-        if (before is null)
-        {
-            return;
-        }
-
-        if (_saved is { } saved && saved.Game == game)
-        {
-            _saved = saved with { Brightness = before };
-        }
-        else
-        {
-            // The game closed or another started while WMI ran: put the brightness back right away.
-            _ = Task.Run(() => Brightness.Set(before.Value));
-        }
-    }
-
-    private async Task ApplyProfilePowerServiceAsync(Game game, GameProfile profile, bool? effectiveChill, int? effectiveChillFps)
-    {
-        if (await AutoTdp.StatusAsync() is not { } before)
-        {
-            return;
-        }
-
-        string? savedBoost = null;
-        if (profile.CpuBoostMode is { } boost && !string.Equals(before.CpuBoostMode, boost, StringComparison.OrdinalIgnoreCase))
-        {
-            if (await AutoTdp.SetCpuBoostModeAsync(boost) is { Error: null })
-            {
-                savedBoost = before.CpuBoostMode ?? AutoTdpProtocol.BoostOff;
-            }
-        }
-
-        bool? savedAcBoost = null;
-        if (profile.AcBoostBursts is { } acBoost && before.AcBoostBursts != acBoost)
-        {
-            if (await AutoTdp.SetAcBoostBurstsAsync(acBoost) is { Error: null })
-            {
-                savedAcBoost = before.AcBoostBursts;
-            }
-        }
-
-        bool? savedFreeSync = null;
-        if (profile.FreeSync is { } freeSync && before.FreeSync is { } currentFreeSync && currentFreeSync != freeSync)
-        {
-            if (await AutoTdp.SetFreeSyncAsync(freeSync) is { Error: null })
-            {
-                savedFreeSync = currentFreeSync;
-            }
-        }
-
-        bool? savedVariBright = null;
-        if (profile.VariBright is { } variBright && before.VariBright is { } currentVariBright && currentVariBright != variBright)
-        {
-            if (await AutoTdp.SetVariBrightAsync(variBright) is { Error: null })
-            {
-                savedVariBright = currentVariBright;
-            }
-        }
-
-        bool? savedRsr = null;
-        if (profile.Rsr is { } rsr && before.Rsr is { } currentRsr && currentRsr != rsr)
-        {
-            if (await AutoTdp.SetRadeonAsync(RadeonState.RsrName, rsr) is { Error: null })
-            {
-                savedRsr = currentRsr;
-            }
-        }
-
-        bool? savedAfmf = null;
-        if (profile.Afmf is { } afmf && before.Afmf is { } currentAfmf && currentAfmf != afmf)
-        {
-            if (await AutoTdp.SetRadeonAsync(RadeonState.AfmfName, afmf) is { Error: null })
-            {
-                savedAfmf = currentAfmf;
-            }
-        }
-
-        bool? savedAntiLag = null;
-        bool? savedChill = null;
-        int? savedChillMin = null;
-        int? savedChillMax = null;
-
-        if (profile.AntiLag is { } antiLag && before.AntiLag is { } currentAntiLag && currentAntiLag != antiLag)
-        {
-            if (await AutoTdp.SetRadeonAsync(RadeonState.AntiLagName, antiLag) is { Error: null })
-            {
-                savedAntiLag = currentAntiLag;
-                if (antiLag && before.Chill is true)
-                {
-                    savedChill = true;
-                    savedChillMin = before.ChillMin;
-                    savedChillMax = before.ChillMax;
-                }
-            }
-        }
-
-        if (effectiveChill is { } chill)
-        {
-            if (chill && effectiveChillFps is { } chillFps)
-            {
-                var changedMin = before.ChillMin is { } curMin && curMin != chillFps;
-                var changedMax = before.ChillMax is { } curMax && curMax != chillFps;
-                if (changedMin)
-                {
-                    _ = await AutoTdp.SetRadeonValueAsync(RadeonState.ChillMinName, chillFps);
-                    savedChillMin ??= before.ChillMin;
-                }
-
-                if (changedMax)
-                {
-                    _ = await AutoTdp.SetRadeonValueAsync(RadeonState.ChillMaxName, chillFps);
-                    savedChillMax ??= before.ChillMax;
-                }
-            }
-
-            if (before.Chill is { } currentChill && currentChill != chill)
-            {
-                if (await AutoTdp.SetRadeonAsync(RadeonState.ChillName, chill) is { Error: null })
-                {
-                    savedChill ??= currentChill;
-                    if (chill && before.AntiLag is true)
-                    {
-                        savedAntiLag ??= true;
-                    }
-                }
-            }
-        }
-
-        var heldControls = false;
-        if (profile.ControllerMode is { } controls && before.Replacing && before.ControllerConnected
-            && !string.Equals(before.ControllerMode, controls, StringComparison.OrdinalIgnoreCase))
-        {
-            if (await AutoTdp.SetControllerModeAsync(controls, temporary: true) is { Error: null })
-            {
-                heldControls = true;
-            }
-        }
-
-        if (savedBoost is null && savedAcBoost is null && savedFreeSync is null && !heldControls
-            && savedRsr is null && savedAfmf is null && savedAntiLag is null
-            && savedChill is null && savedChillMin is null && savedChillMax is null && savedVariBright is null)
-        {
-            return;
-        }
-
-        if (_saved is { } saved && saved.Game == game)
-        {
-            _saved = saved with
-            {
-                CpuBoostMode = savedBoost,
-                AcBoostBursts = savedAcBoost,
-                FreeSync = savedFreeSync,
-                ControllerModeHeld = heldControls,
-                Rsr = savedRsr,
-                Afmf = savedAfmf,
-                AntiLag = savedAntiLag,
-                Chill = savedChill,
-                ChillMin = savedChillMin,
-                ChillMax = savedChillMax,
-                VariBright = savedVariBright
-            };
-        }
-        else
-        {
-            await RestorePowerServiceAsync(new SavedSettings(game, DateTime.UtcNow, null, null, null, null,
-                savedBoost, savedAcBoost, savedFreeSync, heldControls, savedRsr, savedAfmf, savedAntiLag,
-                savedChill, savedChillMin, savedChillMax, savedVariBright));
-        }
-    }
-
-    /// <summary>Puts back the settings a profiled game replaced, if any.</summary>
-    private void RestoreProfileSettings(bool wait = false)
-    {
-        if (_saved is not { } saved)
-        {
-            return;
-        }
-
-        _saved = null;
-
-        if (saved.PowerMode is { } mode)
-        {
-            PowerModes.Set(mode);
-        }
-
-        var refreshRestored = false;
-        if (saved.Resolution is { } size)
-        {
-            if (Resolutions.Set(size, saved.RefreshRate, persist: false) is { } sizeError)
-            {
-                Program.Log($"Could not put the resolution back: {sizeError}");
-            }
-            else
-            {
-                refreshRestored = saved.RefreshRate is not null;
-            }
-        }
-
-        if (!refreshRestored && saved.RefreshRate is { } hertz && RefreshRates.Set(hertz, persist: false) is { } error)
-        {
-            Program.Log($"Could not put the refresh rate back: {error}");
-        }
-
-        Task? brightnessRestore = null;
-        if (saved.Brightness is { } level)
-        {
-            brightnessRestore = Task.Run(() => Brightness.Set(level));
-        }
-
-        Task? serviceRestore = null;
-        if (saved.CpuBoostMode is not null || saved.AcBoostBursts is not null
-            || saved.FreeSync is not null || saved.ControllerModeHeld
-            || saved.Rsr is not null || saved.Afmf is not null
-            || saved.AntiLag is not null || saved.Chill is not null
-            || saved.ChillMin is not null || saved.ChillMax is not null
-            || saved.VariBright is not null)
-        {
-            serviceRestore = RestorePowerServiceAsync(saved);
-        }
-
-        if (wait)
-        {
-            try
-            {
-                var pending = new[] { brightnessRestore, serviceRestore }.Where(t => t is not null).Cast<Task>().ToArray();
-                if (pending.Length > 0)
-                {
-                    Task.WaitAll(pending, TimeSpan.FromSeconds(3));
-                }
-            }
-            catch (Exception ex) when (!LibraryApp.IsFatal(ex))
-            {
-            }
-        }
-
-        Program.Log($"Put back the settings {saved.Game.Key}'s profile replaced");
-    }
-
-    private static async Task RestorePowerServiceAsync(SavedSettings saved)
-    {
-        if (saved.CpuBoostMode is { } boost)
-        {
-            _ = await AutoTdp.SetCpuBoostModeAsync(boost);
-        }
-
-        if (saved.AcBoostBursts is { } acBoost)
-        {
-            _ = await AutoTdp.SetAcBoostBurstsAsync(acBoost);
-        }
-
-        if (saved.FreeSync is { } freeSync)
-        {
-            _ = await AutoTdp.SetFreeSyncAsync(freeSync);
-        }
-
-        if (saved.VariBright is { } variBright)
-        {
-            _ = await AutoTdp.SetVariBrightAsync(variBright);
-        }
-
-        if (saved.Rsr is { } rsr)
-        {
-            _ = await AutoTdp.SetRadeonAsync(RadeonState.RsrName, rsr);
-        }
-
-        if (saved.Afmf is { } afmf)
-        {
-            _ = await AutoTdp.SetRadeonAsync(RadeonState.AfmfName, afmf);
-        }
-
-        if (saved.ChillMin is { } chillMin)
-        {
-            _ = await AutoTdp.SetRadeonValueAsync(RadeonState.ChillMinName, chillMin);
-        }
-
-        if (saved.ChillMax is { } chillMax)
-        {
-            _ = await AutoTdp.SetRadeonValueAsync(RadeonState.ChillMaxName, chillMax);
-        }
-
-        // Anti-Lag and Chill are mutually exclusive in the driver, so turn off the active one before turning the other back on.
-        if (saved.Chill is false)
-        {
-            _ = await AutoTdp.SetRadeonAsync(RadeonState.ChillName, false);
-        }
-
-        if (saved.AntiLag is false)
-        {
-            _ = await AutoTdp.SetRadeonAsync(RadeonState.AntiLagName, false);
-        }
-
-        if (saved.Chill is true)
-        {
-            _ = await AutoTdp.SetRadeonAsync(RadeonState.ChillName, true);
-        }
-
-        if (saved.AntiLag is true)
-        {
-            _ = await AutoTdp.SetRadeonAsync(RadeonState.AntiLagName, true);
-        }
-
-        if (saved.ControllerModeHeld)
-        {
-            _ = await AutoTdp.ReleaseControllerModeAsync();
-        }
-    }
-
-    // ===== Quick Resume =====
-
-    // Games mute or pause themselves as they lose the focus; that is let happen before they are frozen.
-    private static readonly TimeSpan PauseDelay = TimeSpan.FromSeconds(1.5);
-
-    // How long a game asked to close may take, for saving, before it is ended.
-    private static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(8);
-
-    // How long the second press that closes a paused game, to start another, stays armed.
-    private static readonly TimeSpan CloseArmedFor = TimeSpan.FromSeconds(10);
-
-    private nint _foregroundHook;
-    private bool _pausing;
-
-    // Counts the returns to the game, so a pause that finishes after the player went back is undone.
-    private int _returns;
-
-    // The game already told why it keeps running, so that is said once a game, not on every return.
-    private GameSession? _toldNotPaused;
-
-    // Another game's tile, pressed once while a game is paused: pressed again in time, the paused game
-    // is closed and this one starts.
-    private (string Key, DateTime Until)? _closeArmed;
-
-    /// <summary>Pauses the game being played, now the library is in front. Runs on every activation.</summary>
-    private async void PauseOnReturn()
-    {
-        if (!LibrarySettings.QuickResume || _pausing || _session is not { StartedAt: not null, IsPaused: false } session)
-        {
-            return;
-        }
-
-        _pausing = true;
-        try
-        {
-            await Task.Delay(PauseDelay);
-            if (!_window.IsActive || !ReferenceEquals(_session, session) || !LibrarySettings.QuickResume)
-            {
-                return;
-            }
-
-            var returns = _returns;
-            var outcome = await Task.Run(session.Pause);
-
-            // Back in the game, or on to another, while it was being paused.
-            if (outcome == PauseOutcome.Paused && (!_window.IsActive || returns != _returns || !ReferenceEquals(_session, session)))
-            {
-                session.Resume();
-                return;
-            }
-
-            ReportPause(session, outcome);
-        }
-        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
-        {
-            Program.Log($"Pause on return failed for {session.Game.Key}: {ex.Message}");
-        }
-        finally
-        {
-            _pausing = false;
-        }
-    }
-
-    private void ReportPause(GameSession session, PauseOutcome outcome)
-    {
-        var title = session.Game.Title;
-        switch (outcome)
-        {
-            case PauseOutcome.Paused:
-                WatchForeground();
-                ShowAbout(session.Game, $"{title} is paused. Press A on it to carry on.");
-                SyncTileStates();
-                _continue.Update();
-                break;
-
-            case PauseOutcome.AntiCheat when !ReferenceEquals(_toldNotPaused, session):
-                _toldNotPaused = session;
-                ShowAbout(session.Game, $"{title} keeps running behind the library: it uses {session.AntiCheat}, and pausing it could get you flagged.");
-                break;
-
-            case PauseOutcome.Refused when !ReferenceEquals(_toldNotPaused, session):
-                _toldNotPaused = session;
-                ShowAbout(session.Game, $"{title} keeps running behind the library: Windows would not let it be paused.");
-                break;
-        }
-    }
-
-    /// <summary>Resumes the game if it is paused, for anything that brings it back or ends it.</summary>
-    public void ResumeGame(GameSession session)
-    {
-        StopWatchingForeground();
-        if (session.Resume())
-        {
-            SyncTileStates();
-            _continue.Update();
-        }
-    }
-
-    /// <summary>
-    /// Back into the game being played: resumed, and its window put in front. Windows only allows that
-    /// while the library is in front.
-    /// </summary>
-    /// <returns>False when the game has no window to go back to.</returns>
-    private async Task<bool> ReturnToGameAsync(GameSession session)
-    {
-        _returns++;
-        ResumeGame(session);
-
-        // Looking through the running programs takes a moment, so it stays off the UI thread.
-        var window = await Task.Run(session.MainWindow);
-        if (window == 0 || !ReferenceEquals(_session, session) || !_window.IsActive)
-        {
-            return false;
-        }
-
-        return Native.SwitchTo(window);
-    }
-
-    /// <summary>A on the game being played: straight back into it, rather than starting it through its store again.</summary>
-    private async Task BackToGameAsync(GameSession session, GameTile tile)
-    {
-        if (await ReturnToGameAsync(session))
-        {
-            Program.Log($"Back to {session.Game.Key}");
-            return;
-        }
-
-        // Closing as A was pressed, or its window is hidden: started the usual way, which a running game shrugs off.
-        _launchBlockedUntil = DateTime.MinValue;
-        if (_window.IsActive && ReferenceEquals(_session, session))
-        {
-            StartGame(tile);
-        }
-    }
-
-    /// <summary>
-    /// A on another game while one is paused. The first press says the paused one will close; the second
-    /// closes it and starts the new one.
-    /// </summary>
-    private void ConfirmClosePaused(GameSession paused, GameTile tile)
-    {
-        if (_closeArmed is not { } armed || armed.Key != tile.Game.Key || DateTime.UtcNow > armed.Until)
-        {
-            _closeArmed = (tile.Game.Key, DateTime.UtcNow + CloseArmedFor);
-            // On the card for as long as the second press counts.
-            _notices.Show($"{paused.Game.Title} is paused. Press A again to close it and start {tile.Title}. Anything not saved in it is lost.",
-                tile, CloseArmedFor);
-            return;
-        }
-
-        _closeArmed = null;
-        _ = CloseThenStartAsync(paused, tile);
-    }
-
-    private async Task CloseThenStartAsync(GameSession paused, GameTile tile)
-    {
-        _launchBlockedUntil = DateTime.MaxValue;
-        try
-        {
-            await CloseGameAsync(paused);
-
-            // Its time is counted now. What was changed for it is put back, or carried over, as the new game starts.
-            if (ReferenceEquals(_session, paused))
-            {
-                StopFollowing();
-            }
-        }
-        finally
-        {
-            _launchBlockedUntil = DateTime.MinValue;
-        }
-
-        StartGame(tile);
-    }
-
-    /// <summary>Asks a game to close, and ends it when it does not.</summary>
-    public async Task CloseGameAsync(GameSession session)
-    {
-        _notices.Show($"Closing {session.Game.Title}...");
-        StopWatchingForeground();
-        await Task.Run(() => session.Close(CloseWait));
-        _notices.Show($"{session.Game.Title} closed.");
-        _continue.Update();
-    }
-
-    /// <summary>Whether this is the game paused right now.</summary>
-    public bool IsPaused(GameTile tile) => _session is { IsPaused: true } session && session.Game.Key == tile.Game.Key;
-
-    // ----- Going back to a paused game some other way -----
-
-    private void WatchForeground()
-    {
-        if (_foregroundHook != 0)
-        {
-            return;
-        }
-
-        Native.ForegroundChanged += OnForegroundChanged;
-        _foregroundHook = Native.WatchForeground();
-        if (_foregroundHook == 0)
-        {
-            Native.ForegroundChanged -= OnForegroundChanged;
-            Program.Log("Could not watch for the paused game coming to the front");
-        }
-    }
-
-    public void StopWatchingForeground()
-    {
-        if (_foregroundHook == 0)
-        {
-            return;
-        }
-
-        Native.StopWatchingForeground(_foregroundHook);
-        Native.ForegroundChanged -= OnForegroundChanged;
-        _foregroundHook = 0;
-    }
-
-    /// <summary>
-    /// The paused game brought to the front some other way, as with Alt+Tab or the taskbar: resumed at
-    /// once, before Windows decides it has stopped responding.
-    /// </summary>
-    private void OnForegroundChanged(nint window)
-    {
-        if (_session is not { IsPaused: true } session)
-        {
-            StopWatchingForeground();
-            return;
-        }
-
-        if (session.IsPausedProcess(Native.WindowProcess(window)) || Native.IsGhostWindow(window))
-        {
-            _returns++;
-            ResumeGame(session);
-        }
-    }
-
-    // ===== Back to your game after sleep =====
-
-    // Unlocking can take a while, so the game is put back if the library comes to the front within this.
-    private static readonly TimeSpan ResumeWithin = TimeSpan.FromMinutes(2);
-
-    // Windows puts the lock screen up, or the last program back in front, just after waking.
-    private static readonly TimeSpan SettleAfterWake = TimeSpan.FromSeconds(2);
-
-    private HwndSource? _hwndSource;
-    private nint _displayNotification;
-    private bool _displayOff;
-
-    // When the device last woke, while it still counts as just woken. Null once the game is back in front,
-    // or when the player pressed the home button to come to the library.
-    private DateTime? _wokeAt;
-    private bool _resuming;
-
-    /// <summary>Whether the device woke a moment ago and the game is still to be put back in front.</summary>
-    private bool JustWoke => _wokeAt is { } woke && DateTime.UtcNow - woke <= ResumeWithin;
-
-    /// <summary>Starts listening for the device waking and the screen going off and on, once the window has a handle.</summary>
-    public void WatchWake()
-    {
-        var handle = new WindowInteropHelper(_window).Handle;
-        _hwndSource = HwndSource.FromHwnd(handle);
-        _hwndSource?.AddHook(OnWindowMessage);
-        _displayNotification = Native.RegisterPowerSettingNotification(handle, Native.ConsoleDisplayState, 0);
-    }
-
-    public void StopWatchingWake()
-    {
-        _hwndSource?.RemoveHook(OnWindowMessage);
-        if (_displayNotification != 0)
-        {
-            Native.UnregisterPowerSettingNotification(_displayNotification);
-            _displayNotification = 0;
-        }
-    }
-
-    private nint OnWindowMessage(nint window, int message, nint wParam, nint lParam, ref bool handled)
-    {
-        if (message != Native.WmPowerBroadcast)
-        {
-            return 0;
-        }
-
-        switch ((int)wParam)
-        {
-            case Native.PbtApmResumeAutomatic or Native.PbtApmResumeSuspend:
-                OnWake();
-                break;
-
-            case Native.PbtPowerSettingChange when lParam != 0:
-                var setting = Marshal.PtrToStructure<Native.PowerBroadcastSetting>(lParam);
-                if (setting.PowerSetting == Native.ConsoleDisplayState && setting.DataLength >= sizeof(uint))
-                {
-                    // 0 is off, 1 is on and 2 is dimmed, which is still on.
-                    if (setting.Data == 0)
-                    {
-                        _displayOff = true;
-                        OnDisplayOff();
-                    }
-                    else if (setting.Data == 1 && _displayOff)
-                    {
-                        _displayOff = false;
-                        OnDisplayOn();
-                        OnWake();
-                    }
-                }
-
-                break;
-        }
-
-        return 0;
-    }
-
-    /// <summary>
-    /// Nobody can see the library with the screen off, and on a Modern Standby device it stays running
-    /// then: the controller is polled every 16 ms while it is in front, which kept the processor from
-    /// resting the whole time the device was asleep. Polling and the clock stop until the screen is back.
-    /// </summary>
-    private void OnDisplayOff()
-    {
-        _session?.SetDisplayOff(true);
-        _screenOff();
-    }
-
-    /// <summary>Starts again what <see cref="OnDisplayOff"/> stopped, if the library is still in front.</summary>
-    private void OnDisplayOn()
-    {
-        _session?.SetDisplayOff(false);
-        if (!_window.IsActive)
-        {
-            return;
-        }
-
-        _screenOn();
-    }
-
-    private async void OnWake()
-    {
-        if (!LibrarySettings.ResumeAfterSleep || _session is null)
-        {
-            return;
-        }
-
-        try
-        {
-            _wokeAt = DateTime.UtcNow;
-            await Task.Delay(SettleAfterWake);
-            await ResumeGameAsync();
-        }
-        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
-        {
-            Program.Log($"Resume after sleep failed: {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// Puts the game being played back in front, if the device has just woken and the library is in front.
-    /// When the library is not in front, the game already is, or the lock screen is: this runs again
-    /// when the library is next activated.
-    /// </summary>
-    private async Task ResumeGameAsync()
-    {
-        if (_wokeAt is not { } woke || DateTime.UtcNow - woke > ResumeWithin || _resuming)
-        {
-            return;
-        }
-
-        if (!_window.IsActive || _session is not { StartedAt: not null } session)
-        {
-            return;
-        }
-
-        // One go only: if the player comes back to the library after this, that is where they want to be.
-        _wokeAt = null;
-        _resuming = true;
-        try
-        {
-            // Resumed first, if Quick Resume paused it.
-            if (await ReturnToGameAsync(session))
-            {
-                Program.Log($"Back to {session.Game.Key} after waking up");
-            }
-        }
-        finally
-        {
-            _resuming = false;
-        }
-    }
-
-    // ===== The Armoury Crate button =====
-
-    /// <summary>
-    /// The Armoury Crate button, passed on by a second start of the launcher. Pressed while the library is
-    /// in front it sends the player back, as Armoury Crate did; otherwise it brings the library forward.
-    /// </summary>
-    public void OnArmouryCrateButton()
-    {
-        var game = _session is { StartedAt: not null } session ? session : null;
-        var fullScreen = Native.IsFullScreenExperience();
-        var action = ButtonPress.Decide(_window.IsActive, game is not null, fullScreen);
-
-        // Logged so that a press that goes wrong can be told apart from one that went right.
-        Program.Log($"Armoury Crate button: {action} (library in front: {_window.IsActive}, game: {game?.Game.Key ?? "none"}, Xbox mode: {fullScreen})");
-        switch (action)
-        {
-            case ButtonAction.ShowLibrary:
-                _ = ShowOverGameAsync(game);
-                break;
-
-            case ButtonAction.BackToGame:
-                _ = BackToGameFromButtonAsync(game!);
-                break;
-
-            case ButtonAction.Minimise:
-                _window.WindowState = WindowState.Minimized;
-                break;
-
-            case ButtonAction.Stay:
-                break;
-        }
-    }
-
-    /// <summary>
-    /// Brings the library forward, over the game if one is running. A full screen game such as Fortnite
-    /// keeps its picture on top even after the library takes the focus (seen on the Ally on 2026-10-18),
-    /// so its window is minimised first, as Alt+Tab does. Going back into the game restores it.
-    /// </summary>
-    private async Task ShowOverGameAsync(GameSession? game)
-    {
-        if (game is not null)
-        {
-            // Looking through the running programs takes a moment, so it stays off the UI thread.
-            var window = await Task.Run(game.MainWindow);
-            if (window != 0)
-            {
-                Native.Minimise(window);
-            }
-            else
-            {
-                Program.Log($"Armoury Crate button: no window found for {game.Game.Key}, so it was not minimised");
-            }
-        }
-
-        _showLibrary();
-        BringToFront();
-    }
-
-    /// <summary>Back into the game, or out of the way when it has no window to go back to.</summary>
-    private async Task BackToGameFromButtonAsync(GameSession session)
-    {
-        if (await ReturnToGameAsync(session))
-        {
-            Program.Log($"Back to {session.Game.Key} from the Armoury Crate button");
-            return;
-        }
-
-        // In Xbox mode there is no desktop behind the library, so it stays rather than leave a blank screen.
-        if (ButtonPress.WhenGameWillNotReturn(Native.IsFullScreenExperience()) == ButtonAction.Stay)
-        {
-            Program.Log($"Armoury Crate button: could not go back to {session.Game.Key} in Xbox mode, so the library stayed");
-            return;
-        }
-
-        Program.Log($"Armoury Crate button: could not go back to {session.Game.Key} (library in front: {_window.IsActive}), so the library was minimised");
-        _window.WindowState = WindowState.Minimized;
-    }
-
-    /// <summary>
-    /// Takes the foreground for this window. Started by TDP Engine's service, the library does not own it,
-    /// and Windows only lets it be taken right after input, so this runs as the window is first drawn.
-    /// </summary>
-    public void BringToFront()
-    {
-        var handle = new WindowInteropHelper(_window).Handle;
-        if (handle != 0)
-        {
-            Native.BringToFront(handle);
-        }
-    }
 }

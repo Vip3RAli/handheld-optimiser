@@ -40,12 +40,15 @@ internal static partial class WindowsProcessOptimiser
     /// Services any signed-in user may stop, which run all the time but are not needed during a game. Only
     /// stopped, never changed: the Claude app's Cowork service (about 24 MB) belongs to that app's package,
     /// which lets no one, administrators included, change how it starts, and the app starts it again when
-    /// it needs it.
+    /// it needs it. The other services a signed-in user may stop are left alone, because games need them:
+    /// Gaming Services runs Xbox games, and Radio Management keeps Wi-Fi and Bluetooth controllers going.
     /// </summary>
     private static readonly string[] ServicesToStop =
     [
         "CoworkVMService"
     ];
+
+    internal static IReadOnlyList<string> TargetServices() => ServicesToStop;
 
     /// <summary>
     /// System shell components that cannot be terminated without disrupting shell state or flashing the screen,

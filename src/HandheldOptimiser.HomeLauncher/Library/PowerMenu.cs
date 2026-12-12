@@ -69,8 +69,16 @@ internal sealed class PowerMenu
         Program.Log("Sleep chosen in the power menu");
 
         // Off the UI thread: the call does not return until the device is awake again.
-        var window = new WindowInteropHelper(_host.Window).Handle;
-        Report(await Task.Run(() => Power.Sleep(window)));
+        try
+        {
+            var window = new WindowInteropHelper(_host.Window).Handle;
+            Report(await Task.Run(() => Power.Sleep(window)));
+        }
+        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
+        {
+            Program.Log($"Sleep failed: {ex.Message}");
+            _notices.Show("Could not put the device to sleep.");
+        }
     }
 
     /// <summary>Hibernate, from the menu or the Old School layout's Hibernate card.</summary>
@@ -78,7 +86,15 @@ internal sealed class PowerMenu
     {
         _menu.Close();
         Program.Log("Hibernate chosen in the power menu");
-        Report(await Task.Run(Power.Hibernate));
+        try
+        {
+            Report(await Task.Run(Power.Hibernate));
+        }
+        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
+        {
+            Program.Log($"Hibernate failed: {ex.Message}");
+            _notices.Show("Could not hibernate the device.");
+        }
     }
 
     /// <summary>Arms a row on its first press and acts on its second.</summary>

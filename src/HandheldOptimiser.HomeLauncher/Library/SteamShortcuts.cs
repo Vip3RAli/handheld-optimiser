@@ -80,12 +80,18 @@ internal static class SteamShortcuts
                     continue;
                 }
 
+                var isStoreClient = StoreClients.IsClientExecutable(shortcut.Executable);
                 var cover = FindGridArt(gridDir, shortcut.AppId, CoverExtensions);
                 var hero = FindGridArt(gridDir, shortcut.AppId, HeroExtensions);
                 var icon = FindGridArt(gridDir, shortcut.AppId, IconExtensions)
                     ?? (shortcut.IconPath is { } customIcon && File.Exists(customIcon) ? customIcon : shortcut.Executable);
-                var installDir = Path.GetDirectoryName(shortcut.Executable);
-                var workingDir = shortcut.WorkingDirectory is { } dir && Directory.Exists(dir) ? dir : installDir;
+                var exeDir = Path.GetDirectoryName(shortcut.Executable);
+                var workingDir = shortcut.WorkingDirectory is { } dir && Directory.Exists(dir) ? dir : exeDir;
+
+                // A shortcut that runs a game through another store's launcher must not give that launcher's
+                // folder as the game's folder, or TDP Engine and Quick Resume follow the launcher instead.
+                var gameFolder = isStoreClient ? null : exeDir;
+                var gameExe = isStoreClient ? null : shortcut.Executable;
 
                 yield return new Game(
                     Key: $"{KeyPrefix}{shortcut.AppId}",
@@ -96,8 +102,8 @@ internal static class SteamShortcuts
                     LaunchTarget: shortcut.Executable,
                     LaunchArguments: shortcut.Arguments,
                     WorkingDirectory: workingDir,
-                    InstallDirectory: installDir,
-                    ExecutablePath: shortcut.Executable,
+                    InstallDirectory: gameFolder,
+                    ExecutablePath: gameExe,
                     HeroPath: hero);
             }
         }
@@ -140,6 +146,12 @@ internal static class SteamShortcuts
                 var launchOptions = entry.GetValueOrDefault("LaunchOptions") as string;
                 var (exe, arguments) = SplitTarget(rawExe, launchOptions);
                 if (exe.Length == 0)
+                {
+                    continue;
+                }
+
+                // A shortcut to another store's launcher with no arguments only opens that launcher, never a game.
+                if (StoreClients.IsClientExecutable(exe) && string.IsNullOrWhiteSpace(arguments))
                 {
                     continue;
                 }

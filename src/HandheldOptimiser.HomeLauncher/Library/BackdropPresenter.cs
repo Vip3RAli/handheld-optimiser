@@ -645,22 +645,34 @@ internal sealed class BackdropPresenter(Rectangle front, Rectangle back, Rectang
         var anim = _animation;
         var target = _animationTarget;
 
-        var result = await Task.Run(() => anim.AdvanceFrame());
-
-        if (generation != _animationGeneration || !ReferenceEquals(_animationTarget, target))
+        try
         {
-            return;
-        }
+            var result = await Task.Run(() => anim.AdvanceFrame());
 
-        _decodingFrame = false;
-
-        if (result is { } next)
-        {
-            target.WritePixels(new Int32Rect(0, anim.FirstRow, anim.Width, anim.PictureHeight), next.BandPixels, anim.Width * 4, 0);
-            if (_animationTimer is not null)
+            if (generation != _animationGeneration || !ReferenceEquals(_animationTarget, target))
             {
-                _animationTimer.Interval = TimeSpan.FromMilliseconds(next.DelayMs);
-                _animationTimer.Start();
+                return;
+            }
+
+            if (result is { } next)
+            {
+                target.WritePixels(new Int32Rect(0, anim.FirstRow, anim.Width, anim.PictureHeight), next.BandPixels, anim.Width * 4, 0);
+                if (_animationTimer is not null)
+                {
+                    _animationTimer.Interval = TimeSpan.FromMilliseconds(next.DelayMs);
+                    _animationTimer.Start();
+                }
+            }
+        }
+        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
+        {
+            Program.Log($"Animated backdrop frame failed: {ex.Message}");
+        }
+        finally
+        {
+            if (generation == _animationGeneration)
+            {
+                _decodingFrame = false;
             }
         }
     }

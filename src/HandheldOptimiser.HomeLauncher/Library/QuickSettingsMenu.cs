@@ -192,6 +192,11 @@ internal sealed class QuickSettingsMenu
                 }
             }
         }
+        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
+        {
+            Program.Log($"Brightness change failed: {ex.Message}");
+            _notices.Show("The screen did not accept the brightness change.");
+        }
         finally
         {
             _settingBrightness = false;
@@ -272,8 +277,16 @@ internal sealed class QuickSettingsMenu
     {
         _menu.Close();
         _notices.Show("Closing background programs...");
-        var closed = await Task.Run(() => BackgroundApps.CloseChosen([]));
-        _notices.Show(closed.Count == 0 ? "None of the chosen programs were running."
-            : $"Closed {string.Join(", ", closed.Select(c => c.Name))}.");
+        try
+        {
+            var closed = await Task.Run(() => BackgroundApps.CloseChosen([]));
+            _notices.Show(closed.Count == 0 ? "None of the chosen programs were running."
+                : $"Closed {string.Join(", ", closed.Select(c => c.Name))}.");
+        }
+        catch (Exception ex) when (!LibraryApp.IsFatal(ex))
+        {
+            Program.Log($"Closing background programs failed: {ex.Message}");
+            _notices.Show("Could not close background programs.");
+        }
     }
 }

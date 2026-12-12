@@ -267,6 +267,18 @@ public sealed class SummaryRecommendationsTests
     }
 
     [Fact]
+    public void Parse_shortcuts_skips_store_launchers_with_no_game_arguments()
+    {
+        var vdf = BuildShortcutsVdf(
+            (0x8866111Bu, "Fortnite", "\"C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe\"", "", "\"C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\"", false),
+            (0x8866111Cu, "Fortnite via URI", "\"C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe\"", "com.epicgames.launcher://apps/Fortnite?action=launch", "", false),
+            (0x8866111Du, "Diablo IV", "\"C:\\Program Files (x86)\\Diablo IV\\Diablo IV Launcher.exe\"", "", "\"C:\\Program Files (x86)\\Diablo IV\"", false));
+
+        var shortcuts = SteamShortcuts.ParseShortcuts(vdf);
+        Assert.Equal(["Fortnite via URI", "Diablo IV"], shortcuts.Select(s => s.Name));
+    }
+
+    [Fact]
     public void Compute_app_id_sets_the_top_bit_as_steam_does()
     {
         var id = SteamShortcuts.ComputeAppId("\"C:\\Games\\Game.exe\"", "Game");
