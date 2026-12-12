@@ -154,14 +154,14 @@ public class YouTubeMusicTests
         Assert.Contains("x:Name=\"MusicItemsHeader\"", widgetXaml);
         Assert.Contains("x:Name=\"MusicClearList\"", widgetXaml);
 
-        // Mini-player (art, transport, volume) sits outside MusicBody so it stays visible when collapsed.
+        // Mini-player (art, transport, volume) sits inside PanelMusic above MusicPlayer.
         var miniIndex = widgetXaml.IndexOf("x:Name=\"MusicMiniPlayer\"", StringComparison.Ordinal);
-        var bodyIndex = widgetXaml.IndexOf("x:Name=\"MusicBody\"", StringComparison.Ordinal);
-        Assert.True(miniIndex > 0 && miniIndex < bodyIndex);
+        var playerIndex = widgetXaml.IndexOf("x:Name=\"MusicPlayer\"", StringComparison.Ordinal);
+        Assert.True(miniIndex > 0 && playerIndex > miniIndex);
 
         var widgetMusicCs = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.Music.cs"));
         Assert.Contains("if (!_loaded || _placingMusicVolume)", widgetMusicCs);
-        Assert.Contains("MusicMiniPlayer.Visibility == Visibility.Visible", widgetMusicCs);
+        Assert.Contains("UpdateMusicFooterVisibility", widgetMusicCs);
     }
 
     private static string RepoRoot([CallerFilePath] string here = "") =>

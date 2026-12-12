@@ -51,7 +51,7 @@ namespace HandheldOptimiser.GameBar
                 _musicTimer.Tick += (sender, e) => RefreshMusic();
             }
 
-            var musicVisible = MusicBody.Visibility == Visibility.Visible || MusicMiniPlayer.Visibility == Visibility.Visible;
+            var musicVisible = _activeTab == TabIdMusic || (_music.Running && _music.SignedIn);
             if (_loaded && (_widget == null || _widget.Visible) && musicVisible)
             {
                 if (!_musicTimer.IsEnabled)
@@ -175,8 +175,18 @@ namespace HandheldOptimiser.GameBar
         private void OnMusicToggle(object sender, RoutedEventArgs e)
         {
             Unpress(sender);
-            MusicToggle.Content = _music.Playing ? PlayGlyph : PauseGlyph;
+            var glyph = _music.Playing ? PlayGlyph : PauseGlyph;
+            MusicToggle.Content = glyph;
+            MusicFooterToggle.Content = glyph;
             SendMusic(AutoTdpProtocol.Music.Toggle);
+        }
+
+        private void OnMusicFooterOpen(object sender, RoutedEventArgs e) => SelectTab(TabIdMusic);
+
+        private void UpdateMusicFooterVisibility()
+        {
+            var active = _music.Running && _music.SignedIn;
+            MusicFooterBar.Visibility = Shown(active && _activeTab != TabIdMusic);
         }
 
         private void OnMusicNext(object sender, RoutedEventArgs e)
@@ -442,6 +452,8 @@ namespace HandheldOptimiser.GameBar
             MusicSignIn.Visibility = Shown(status.Running && !status.SignedIn);
             MusicMiniPlayer.Visibility = Shown(active);
             MusicPlayer.Visibility = Shown(active);
+            MusicTabDot.Visibility = Shown(active);
+            UpdateMusicFooterVisibility();
 
             MusicNote.Text = status.Error
                 ?? (!status.Running ? "Plays YouTube Music in the background. Sign in once, then play and pick music from here."
@@ -458,7 +470,7 @@ namespace HandheldOptimiser.GameBar
                 MusicArtPlaceholder.Visibility = Visibility.Visible;
                 _showingPlaylists = false;
                 MusicPlaylistsTile.IsChecked = false;
-                if (MusicBody.Visibility != Visibility.Visible)
+                if (_activeTab != TabIdMusic)
                 {
                     _musicTimer.Stop();
                 }
@@ -473,7 +485,10 @@ namespace HandheldOptimiser.GameBar
             var playing = status.Title.Length > 0;
             MusicTitle.Text = playing ? status.Title : "Nothing playing";
             MusicArtist.Text = playing ? status.Artist : "Pick a playlist or search";
-            MusicToggle.Content = status.Playing ? PauseGlyph : PlayGlyph;
+            MusicFooterTitle.Text = playing ? status.Title : "YouTube Music";
+            var glyph = status.Playing ? PauseGlyph : PlayGlyph;
+            MusicToggle.Content = glyph;
+            MusicFooterToggle.Content = glyph;
             MusicProgress.Value = status.Duration > 0 ? Math.Min(1, status.Position / status.Duration) : 0;
             MusicPosition.Text = status.Duration > 0 ? FormatTime(status.Position) : "";
             MusicDuration.Text = status.Duration > 0 ? FormatTime(status.Duration) : "";

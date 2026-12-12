@@ -122,6 +122,9 @@ namespace HandheldOptimiser.PowerService
         /// <summary>From the widget: set the colour of the Ally's thumbstick light rings, named by LightingColour.</summary>
         public const string SetLightingColour = "set-lighting-colour";
 
+        /// <summary>From the widget: set a display's brightness (0-100%), named by BrightnessDisplay and BrightnessLevel.</summary>
+        public const string SetBrightness = "set-brightness";
+
         /// <summary>
         /// The modes. In Auto, TDP Engine picks the power limit and fans for every session, and a frame rate is
         /// optional. In Manual, the player picks them. CPU boost is the player's in both.
@@ -259,6 +262,19 @@ namespace HandheldOptimiser.PowerService
             public const string PaddleAction = "PaddleAction";
             public const string ControllerLighting = "ControllerLighting";
             public const string LightingColour = "LightingColour";
+            public const string BrightnessDisplay = "BrightnessDisplay";
+            public const string BrightnessLevel = "BrightnessLevel";
+            public const string WantDisplays = "WantDisplays";
+            public const string Displays = "Displays";
+        }
+
+        /// <summary>The JSON field names of each entry inside <see cref="Fields.Displays"/>.</summary>
+        public static class DisplayFields
+        {
+            public const string Id = "Id";
+            public const string Name = "Name";
+            public const string Brightness = "Brightness";
+            public const string IsBuiltIn = "IsBuiltIn";
         }
     }
 

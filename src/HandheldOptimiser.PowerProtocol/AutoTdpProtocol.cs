@@ -112,6 +112,7 @@ internal static partial class AutoTdpProtocol
 
 [JsonSerializable(typeof(AutoTdpRequest))]
 [JsonSerializable(typeof(AutoTdpStatus))]
+[JsonSerializable(typeof(DisplayBrightness[]))]
 internal sealed partial class AutoTdpJsonContext : JsonSerializerContext
 {
 }
@@ -144,6 +145,7 @@ internal sealed partial class AutoTdpJsonContext : JsonSerializerContext
 /// <param name="ScreenStatsLime">With set-screen-stats: true to draw the stats screen on the lime background, false for black.</param>
 /// <param name="DesktopFans">With set-desktop-fans: fan curve applied in Auto mode outside games and full screen.</param>
 /// <param name="FullScreen">With overlay: whether Session 1 is currently in full screen mode.</param>
+/// <param name="WantDisplays">With status: true while the widget shows its brightness sliders, the only time the displays are read.</param>
 internal sealed record AutoTdpRequest(string Command, int TargetFps = 0, int MinWatts = 0, int MaxWatts = 0,
     int TemperatureLimit = 0, int StartWatts = 0, string? GameFolder = null, string? FanCurve = null, int PowerLimit = 0,
     string? ControllerMode = null, bool Temporary = false, bool? CpuBoost = null, string? CpuBoostMode = null,
@@ -151,7 +153,7 @@ internal sealed record AutoTdpRequest(string Command, int TargetFps = 0, int Min
     string? OverlayCorner = null, int ProcessId = 0, string? OverlayLayout = null, bool? ScreenStats = null,
     int? GpuMemory = null, string? Mode = null, string? RadeonFeature = null, bool? RadeonOn = null, int? RadeonValue = null,
     bool? BatteryCare = null, string? PaddleAction = null, string? ControllerLighting = null, string? LightingColour = null,
-    bool? ScreenStatsLime = null);
+    bool? ScreenStatsLime = null, string? BrightnessDisplay = null, int? BrightnessLevel = null, bool? WantDisplays = null);
 
 /// <param name="Running">Whether it is setting the power limit or the fans right now.</param>
 /// <param name="State">One of the AutoTdpState names.</param>
@@ -204,4 +206,4 @@ internal sealed record AutoTdpStatus(bool Running, double? Fps = null, int? Watt
     int? ChillMin = null, int? ChillMax = null, int[]? ChillRange = null, bool? Sharpening = null,
     int? SharpeningStrength = null, int[]? SharpeningRange = null, bool? FreeSync = null, bool? BatteryCare = null,
     string? PaddleAction = null, string? ControllerLighting = null, string? LightingColour = null,
-    bool ScreenStatsLime = true, int? LearnedWatts = null, bool? VariBright = null);
+    bool ScreenStatsLime = true, int? LearnedWatts = null, bool? VariBright = null, DisplayBrightness[]? Displays = null);

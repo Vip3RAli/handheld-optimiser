@@ -90,11 +90,15 @@ public class ReliabilityTests
         Assert.All(fields, name => Assert.Contains(name, known));
     }
 
+    private static string ReadWidgetCode() => string.Concat(
+        File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.xaml.cs")),
+        File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.Display.cs")));
+
     [Fact]
     public void The_widgets_fan_and_controller_buttons_name_choices_the_service_knows()
     {
         var xaml = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.xaml"));
-        var code = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.xaml.cs"));
+        var code = ReadWidgetCode();
 
         // The fan curve is a slider whose stops are the protocol's names, plus "" for the Ally's own (since 2026-10-28).
         Assert.Equal(
@@ -117,20 +121,19 @@ public class ReliabilityTests
     public void Fan_curve_lives_inside_Performance_section_and_stays_visible_in_auto_mode()
     {
         var xaml = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.xaml"));
-        var code = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.xaml.cs"));
+        var code = ReadWidgetCode();
 
         Assert.DoesNotContain("CoolingCard", xaml);
         Assert.DoesNotContain("CoolingCard", code);
 
-        var performanceStart = xaml.IndexOf("x:Name=\"PerformanceBody\"", StringComparison.Ordinal);
-        var controllerStart = xaml.IndexOf("x:Name=\"ControllerRow\"", StringComparison.Ordinal);
-        Assert.True(performanceStart >= 0 && controllerStart > performanceStart);
+        var performanceStart = xaml.IndexOf("x:Name=\"PanelPower\"", StringComparison.Ordinal);
+        var hardwareStart = xaml.IndexOf("x:Name=\"PanelHardware\"", StringComparison.Ordinal);
+        Assert.True(performanceStart >= 0 && hardwareStart > performanceStart);
 
-        var performanceSection = xaml[performanceStart..controllerStart];
+        var performanceSection = xaml[performanceStart..hardwareStart];
         Assert.Matches(@"<Grid\b[^>]*x:Name=""FanRow""", performanceSection);
         Assert.Contains("x:Name=\"FanButtons\"", performanceSection);
         Assert.Contains("x:Name=\"FanNote\"", performanceSection);
-        Assert.Contains("FanRow.Visibility = Visibility.Visible;", code);
         Assert.Contains("FanNote.Visibility = Shown(Auto);", code);
     }
 
@@ -138,7 +141,7 @@ public class ReliabilityTests
     public void GameBar_frame_rate_stops_match_library_frame_rates()
     {
         var xaml = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.xaml"));
-        var code = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.xaml.cs"));
+        var code = ReadWidgetCode();
 
         var match = Regex.Match(code, @"FrameRateStops\s*=\s*\{([^}]+)\}");
         Assert.True(match.Success, "Could not find FrameRateStops in TdpWidget.xaml.cs");
@@ -154,19 +157,19 @@ public class ReliabilityTests
     {
         var xaml = File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.GameBar", "TdpWidget.xaml"));
         var summaryStart = xaml.IndexOf("x:Name=\"SummaryTdp\"", StringComparison.Ordinal);
-        var performanceStart = xaml.IndexOf("x:Name=\"PerformanceBody\"", StringComparison.Ordinal);
+        var performanceStart = xaml.IndexOf("x:Name=\"PanelPower\"", StringComparison.Ordinal);
 
         Assert.True(summaryStart > 0 && performanceStart > summaryStart);
-        Assert.Contains("Text=\"TDP ENGINE STATS\"", xaml);
         Assert.DoesNotContain("HeaderStatusBadge", xaml);
         Assert.Contains("x:Name=\"SummaryFps\"", xaml);
         Assert.Contains("x:Name=\"SummaryFan\"", xaml);
         Assert.Contains("x:Name=\"SummaryCpu\"", xaml);
         Assert.Contains("x:Name=\"LightingButtons\"", xaml);
-        Assert.Contains("<Canvas x:Name=\"ColourSwatches\"", xaml);
-        Assert.Contains("x:Name=\"HardwareBody\" Visibility=\"Collapsed\"", xaml);
-        Assert.Contains("x:Name=\"RadeonBody\" Visibility=\"Collapsed\"", xaml);
-        Assert.Contains("x:Name=\"OverlayBody\" Visibility=\"Collapsed\"", xaml);
+        Assert.Contains("<Grid x:Name=\"ColourSwatches\"", xaml);
+        Assert.Contains("x:Name=\"PanelGraphics\" Visibility=\"Collapsed\"", xaml);
+        Assert.Contains("x:Name=\"PanelOverlay\" Visibility=\"Collapsed\"", xaml);
+        Assert.Contains("x:Name=\"PanelHardware\" Visibility=\"Collapsed\"", xaml);
+        Assert.Contains("x:Name=\"PanelMusic\" Visibility=\"Collapsed\"", xaml);
     }
 
     /// <summary>The Tag of every button whose Click goes to the named handler, in the order they appear.</summary>

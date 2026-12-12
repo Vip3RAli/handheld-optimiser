@@ -153,6 +153,7 @@ internal sealed partial class AutoTdpService
         status = _gpuMemory.AddTo(status);
         status = _batteryCare.AddTo(status);
         status = _radeon.AddTo(status);
+        status = _brightness.AddTo(status, wanted: request?.WantDisplays == true);
 
         var allowRestart = false;
         if (request?.Command == AutoTdpProtocol.Restart)
@@ -201,6 +202,7 @@ internal sealed partial class AutoTdpService
             [AutoTdpProtocol.SetBoost] = new((request, last, _) => CpuBoost.Answer(request, last)),
             [AutoTdpProtocol.SetBatteryCare] = new((request, last, _) => _batteryCare.Answer(request, last), KeepsAwake: true),
             [AutoTdpProtocol.SetRadeon] = new((request, last, _) => _radeon.Answer(request, last), KeepsAwake: true),
+            [AutoTdpProtocol.SetBrightness] = new((request, last, _) => _brightness.Answer(request, last), KeepsAwake: true),
             [AutoTdpProtocol.PurgeStandbyMemory] = new((_, last, _) => StandbyMemory.Answer(last)),
             [AutoTdpProtocol.StartMusic] = new((_, last, _) => StartMusic(last)),
             [AutoTdpProtocol.GpuMemoryRequest] = gpuMemory,

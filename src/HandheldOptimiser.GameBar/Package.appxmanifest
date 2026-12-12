@@ -65,7 +65,7 @@
                 <IsDeviceWidget>true</IsDeviceWidget>
                 <Window>
                   <Size>
-                    <Height>600</Height>
+                    <Height>540</Height>
                     <Width>400</Width>
                     <MinHeight>220</MinHeight>
                     <MinWidth>340</MinWidth>
