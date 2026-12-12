@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using HandheldOptimiser.Models;
 using HandheldOptimiser.Services;
 
@@ -43,6 +44,7 @@ public static class PowerPlanHelper
         Warning = warning,
         OnlyFor = onlyFor,
         IncludeInOneClick = includeInOneClick,
+        ScriptDetectIsQuick = true,
 
         ScriptDetect = async (ctx, ct) =>
         {
@@ -164,35 +166,50 @@ public static class PowerPlanHelper
     }
 
     /// <summary>
-    /// The setting's current value in every power plan. The plan list and the values are picked out of
-    /// powercfg's output by shape (GUIDs, and the trailing hex values) rather than by its labels, which
-    /// are translated on non-English Windows. A plan that does not report the setting cleanly is left out.
-    /// Asked with /qh, which also shows the settings Windows hides from its own power options.
+    /// The setting's current value in every power plan, read directly through Windows' power API
+    /// (powrprof.dll) without spawning PowerShell or powercfg.exe. A plan that does not report
+    /// the setting cleanly is left out.
     /// </summary>
-    public static async Task<List<PlanValue>> ReadPlansAsync(TweakContext ctx, string subgroup, string setting, CancellationToken ct)
+    public static Task<List<PlanValue>> ReadPlansAsync(TweakContext ctx, string subgroup, string setting, CancellationToken ct)
     {
-        var outcome = await ctx.Runner.RunScriptAsync(
-            $$"""
-            $plans = & powercfg.exe /list | Select-String '[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}' | ForEach-Object { $_.Matches[0].Value }
-            foreach ($plan in $plans) {
-                $hex = @(& powercfg.exe /qh $plan {{subgroup}} {{setting}} 2>$null | Select-String '(0x[0-9a-fA-F]{8})\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value })
-                # A list setting prints 2 values (AC, DC); a range setting prints min, max and step first.
-                if ($hex.Count -eq 2 -or $hex.Count -eq 5) {
-                    Write-Output ("PLAN={0}={1}={2}" -f $plan, [Convert]::ToUInt32($hex[-2], 16), [Convert]::ToUInt32($hex[-1], 16))
-                }
-            }
-            """,
-            "Read a power setting from every power plan",
-            ct,
-            echoScript: false);
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(ReadPlansNative(subgroup, setting));
+    }
+
+    /// <summary>
+    /// Enumerates every Windows power plan and reads the AC/DC value index for the given subgroup and setting GUIDs.
+    /// </summary>
+    public static List<PlanValue> ReadPlansNative(string subgroup, string setting)
+    {
+        if (!Guid.TryParse(subgroup, out var subgroupGuid) || !Guid.TryParse(setting, out var settingGuid))
+        {
+            return [];
+        }
 
         var plans = new List<PlanValue>();
+        const uint accessScheme = 16;
+        const uint errorSuccess = 0;
+        const uint errorNoMoreItems = 259;
 
-        foreach (var line in outcome.OutputLines.Where(l => l.StartsWith("PLAN=", StringComparison.Ordinal)))
+        for (uint index = 0; ; index++)
         {
-            var parts = line.Split('=');
-            if (parts.Length == 4 && Guid.TryParse(parts[1], out var scheme)
-                && uint.TryParse(parts[2], out var acValue) && uint.TryParse(parts[3], out var dcValue))
+            var size = (uint)Marshal.SizeOf<Guid>();
+            var scheme = Guid.Empty;
+            var result = PowerEnumerate(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, accessScheme, index, ref scheme, ref size);
+            if (result == errorNoMoreItems)
+            {
+                break;
+            }
+
+            if (result != errorSuccess || scheme == Guid.Empty)
+            {
+                continue;
+            }
+
+            var sub = subgroupGuid;
+            var set = settingGuid;
+            if (PowerReadACValueIndex(IntPtr.Zero, ref scheme, ref sub, ref set, out var acValue) == errorSuccess
+                && PowerReadDCValueIndex(IntPtr.Zero, ref scheme, ref sub, ref set, out var dcValue) == errorSuccess)
             {
                 plans.Add(new PlanValue(scheme.ToString("D"), acValue, dcValue));
             }
@@ -200,6 +217,21 @@ public static class PowerPlanHelper
 
         return plans;
     }
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerEnumerate(
+        IntPtr rootPowerKey, IntPtr schemeGuid, IntPtr subGroupOfPowerSettingsGuid,
+        uint accessFlags, uint index, ref Guid buffer, ref uint bufferSize);
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerReadACValueIndex(
+        IntPtr rootPowerKey, ref Guid schemeGuid, ref Guid subGroupOfPowerSettingsGuid,
+        ref Guid powerSettingGuid, out uint acValueIndex);
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerReadDCValueIndex(
+        IntPtr rootPowerKey, ref Guid schemeGuid, ref Guid subGroupOfPowerSettingsGuid,
+        ref Guid powerSettingGuid, out uint dcValueIndex);
 
     public static async Task<bool> WriteAsync(
         TweakContext ctx, string subgroup, string setting, List<string> commands, string description, CancellationToken ct)
