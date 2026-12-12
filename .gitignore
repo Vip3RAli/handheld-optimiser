@@ -8,3 +8,4 @@ artifacts/
 CLAUDE.local.md
 .superpowers/
 .claude/
+.agent/
