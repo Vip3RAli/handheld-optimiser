@@ -5,10 +5,10 @@ namespace HandheldOptimiser.Tests;
 
 public class SameGameTests
 {
-    private sealed record Game(string Title, string Store, bool Installed = true);
+    private sealed record Game(string Title, string Store, bool Installed = true, bool Shortcut = false);
 
     private static (List<Game> Games, Dictionary<Game, List<Game>> Others) Merge(params Game[] games) =>
-        SameGame.Merge(games.ToList(), g => g.Title, g => g.Store, g => g.Installed);
+        SameGame.Merge(games.ToList(), g => g.Title, g => g.Store, g => g.Installed, g => g.Shortcut);
 
     [Fact]
     public void One_game_on_two_stores_is_one_tile_and_the_first_stays()
@@ -19,6 +19,19 @@ public class SameGameTests
 
         Assert.Equal([epic.Title, "Among Us"], games.Select(g => g.Title));
         Assert.Equal([other], others[epic]);
+    }
+
+    [Fact]
+    public void A_real_store_install_replaces_an_earlier_shortcut_at_its_slot()
+    {
+        var shortcut = new Game("Fortnite", "Steam", Shortcut: true);
+        var stardew = new Game("Stardew Valley", "Steam");
+        var epic = new Game("Fortnite", "Epic Games");
+        var (games, others) = Merge(shortcut, stardew, epic);
+
+        Assert.Equal([epic, stardew], games);
+        Assert.Equal([shortcut], others[epic]);
+        Assert.False(others.ContainsKey(shortcut));
     }
 
     [Fact]

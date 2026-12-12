@@ -22,9 +22,19 @@ public class GameFoldersTests
     [Fact]
     public void Installed_games_are_listed_once_and_apps_never()
     {
+        var epicLauncher = new Game(
+            "steam:shortcut:1",
+            "Fortnite",
+            GameStore.Steam,
+            null,
+            null,
+            @"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe",
+            InstallDirectory: @"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64",
+            ExecutablePath: @"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe");
+
         var folders = GameFolders.From(
-            [Item("fortnite"), Item("chrome", app: true), Item("stardew"), Item("fortnite again"), Item("uninstalled", installed: false), Item("no folder")],
-            FolderOf);
+            [epicLauncher, Item("fortnite"), Item("chrome", app: true), Item("stardew"), Item("fortnite again"), Item("uninstalled", installed: false), Item("no folder")],
+            game => game.Key == "steam:shortcut:1" ? @"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\" : FolderOf(game));
 
         Assert.Equal([@"C:\Program Files\Epic Games\Fortnite\", @"D:\Steam\steamapps\common\Stardew Valley\"], folders);
     }

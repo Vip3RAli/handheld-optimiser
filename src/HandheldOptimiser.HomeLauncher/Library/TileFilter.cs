@@ -6,7 +6,7 @@ namespace HandheldOptimiser.HomeLauncher.Library;
 /// </summary>
 internal readonly record struct TileFilter(GameStore? Store, bool Favourites, bool NotInstalled = false, bool Apps = false, string? Tag = null)
 {
-    public static readonly TileFilter All = default;
+    public static readonly TileFilter All;
     public static readonly TileFilter Starred = new(null, true);
     public static readonly TileFilter Uninstalled = new(null, false, true);
     public static readonly TileFilter AppsTab = new(null, false, Apps: true);

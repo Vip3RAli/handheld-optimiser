@@ -159,6 +159,37 @@ public class EpicSignInTests
     }
 
     [Fact]
+    public void An_installed_Epic_game_updating_stays_in_the_library_while_a_new_incomplete_install_waits()
+    {
+        static string Manifest(bool incomplete, string completeVersion) => $$"""
+            {
+              "bIsIncompleteInstall": {{(incomplete ? "true" : "false")}},
+              "CompleteVersion": "{{completeVersion}}",
+              "AppVersionString": "++Fortnite+Release-44.00",
+              "AppCategories": ["games", "applications"],
+              "DisplayName": "Fortnite",
+              "InstallLocation": "C:\\Program Files\\Epic Games\\Fortnite",
+              "LaunchExecutable": "FortniteGame/Binaries/Win64/FortniteBootstrapper.exe",
+              "CatalogNamespace": "fn",
+              "CatalogItemId": "4fe75bbc5a674f4f9b356b5c90567da5",
+              "AppName": "Fortnite",
+              "MainGameAppName": ""
+            }
+            """;
+
+        // Brand-new download that has never completed and has no exe yet: skipped.
+        Assert.Null(EpicLibrary.ParseManifest(Manifest(incomplete: true, completeVersion: ""), exeExists: _ => false));
+
+        // Installed game downloading an update (CompleteVersion kept from previous build): stays in the library.
+        var updating = EpicLibrary.ParseManifest(Manifest(incomplete: true, completeVersion: "++Fortnite+Release-43.00"), exeExists: _ => false);
+        Assert.NotNull(updating);
+        Assert.Equal("epic:Fortnite", updating.Key);
+
+        // Installed game updating whose exe is on disk even if CompleteVersion is empty: stays in the library.
+        Assert.NotNull(EpicLibrary.ParseManifest(Manifest(incomplete: true, completeVersion: ""), exeExists: _ => true));
+    }
+
+    [Fact]
     public void Only_games_become_games_to_install_with_the_launchers_install_address()
     {
         var games = EpicAccountApi.AsGames(

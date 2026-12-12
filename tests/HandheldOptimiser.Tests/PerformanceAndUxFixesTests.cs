@@ -104,6 +104,47 @@ public class PerformanceAndUxFixesTests
     }
 
     [Fact]
+    public void WindowsProcessOptimiser_TargetServices_leaves_what_games_need_running()
+    {
+        Assert.Equal(["CoworkVMService"], WindowsProcessOptimiser.TargetServices());
+        Assert.DoesNotContain("GamingServices", WindowsProcessOptimiser.TargetServices());
+        Assert.DoesNotContain("RmSvc", WindowsProcessOptimiser.TargetServices());
+    }
+
+    [Fact]
+    public void GameSessionController_BuildRadeonRestorePlan_enables_chill_before_setting_fps_limits()
+    {
+        var plan = GameSessionController.BuildRadeonRestorePlan(
+            rsr: null,
+            afmf: null,
+            antiLag: false,
+            chill: true,
+            chillMin: 45,
+            chillMax: 60);
+
+        var features = plan.Select(step => step.Feature).ToList();
+        var antiLagOff = features.IndexOf(HandheldOptimiser.PowerService.RadeonState.AntiLagName);
+        var chillOn = features.IndexOf(HandheldOptimiser.PowerService.RadeonState.ChillName);
+        var chillMin = features.IndexOf(HandheldOptimiser.PowerService.RadeonState.ChillMinName);
+        var chillMax = features.IndexOf(HandheldOptimiser.PowerService.RadeonState.ChillMaxName);
+
+        Assert.True(antiLagOff >= 0 && chillOn > antiLagOff);
+        Assert.True(chillMin > chillOn && chillMax > chillOn);
+    }
+
+    [Fact]
+    public void GameSessionController_EffectiveRefreshRate_skips_shared_handheld_rate_when_docked()
+    {
+        var shared = new GameProfile(null, RefreshRate: 60, Brightness: null);
+        var pluggedDefault = GameProfile.None;
+        var pluggedExplicit = new GameProfile(null, RefreshRate: 120, Brightness: null);
+
+        Assert.Equal(60, GameSessionController.EffectiveRefreshRate(shared, pluggedDefault, isDocked: false));
+        Assert.Null(GameSessionController.EffectiveRefreshRate(shared, pluggedDefault, isDocked: true));
+        Assert.Equal(120, GameSessionController.EffectiveRefreshRate(shared, pluggedExplicit, isDocked: true));
+    }
+
+    [Fact]
     public async Task TweakStateStore_CheckMissingAsync_retries_cancelled_initial_checks_and_skips_in_flight()
     {
         var cancelledTweak = new Tweak

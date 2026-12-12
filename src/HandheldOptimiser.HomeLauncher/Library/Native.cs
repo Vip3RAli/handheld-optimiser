@@ -623,20 +623,97 @@ internal static partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool ShowWindow(nint window, int command);
 
+    [LibraryImport("user32.dll", EntryPoint = "GetForegroundWindow")]
+    public static partial nint ForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindowVisible(nint window);
+
+    public static bool IsMinimised(nint window) => IsIconic(window);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(nint window, out WindowRect rect);
+
+    /// <summary>The window's area in screen pixels, or 0 when it cannot be read.</summary>
+    public static long WindowArea(nint window)
+    {
+        if (window == 0 || !GetWindowRect(window, out var rect))
+        {
+            return 0;
+        }
+
+        return (long)Math.Max(0, rect.Right - rect.Left) * Math.Max(0, rect.Bottom - rect.Top);
+    }
+
+    private static readonly nint HwndBottom = 1;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    /// <summary>Drops a window to the bottom of the Z-order without activating it.</summary>
+    public static void SendToBack(nint window)
+    {
+        if (window != 0)
+        {
+            SetWindowPos(window, HwndBottom, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
+        }
+    }
+
     private const int SwRestore = 9;
 
     /// <summary>
-    /// Puts another program's window in front, restored if it was minimised. Windows only allows this
-    /// while the library is the program in front.
+    /// Puts a window straight behind another without activating it. Used to put the library back behind a
+    /// game once the game is in front, so the library is what shows when the game closes.
     /// </summary>
-    public static bool SwitchTo(nint window)
+    public static void PlaceBehind(nint window, nint inFront)
     {
+        if (window != 0 && inFront != 0 && window != inFront)
+        {
+            SetWindowPos(window, inFront, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
+        }
+    }
+
+    /// <summary>
+    /// Puts another program's window in front, restored if it was minimised. Falls back to taking
+    /// foreground rights if Windows holds the library in front. The library is left where it is in the
+    /// Z-order: put in front, the game is above it anyway, and the library behind it is what shows when
+    /// the game closes.
+    /// </summary>
+    public static bool SwitchTo(nint window, nint libraryWindow = 0)
+    {
+        if (window == 0)
+        {
+            return false;
+        }
+
+        var pid = WindowProcess(window);
+        AllowSetForegroundWindow(pid != 0 ? pid : AsfwAny);
+
         if (IsIconic(window))
         {
             ShowWindow(window, SwRestore);
         }
 
-        return SetForegroundWindow(window);
+        var switched = SetForegroundWindow(window);
+        if (!switched || (libraryWindow != 0 && ForegroundWindow() == libraryWindow))
+        {
+            TakeForegroundRights();
+            switched = SetForegroundWindow(window);
+        }
+
+        return switched || ForegroundWindow() == window;
     }
 
     // ----- Quick Resume -----

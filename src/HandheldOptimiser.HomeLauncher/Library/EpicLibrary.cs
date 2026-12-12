@@ -39,7 +39,19 @@ internal static class EpicLibrary
     {
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            return ParseManifest(File.ReadAllText(path), File.Exists);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    internal static Game? ParseManifest(string json, Func<string, bool>? exeExists = null)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
             var appName = Str(root, "AppName");
@@ -56,7 +68,7 @@ internal static class EpicLibrary
             // DLC manifests point MainGameAppName at the base game.
             var isDlc = !string.IsNullOrEmpty(mainGame) && !string.Equals(mainGame, appName, StringComparison.OrdinalIgnoreCase);
 
-            if (appName is null || title is null || ns is null || itemId is null || !isGame || incomplete || isDlc)
+            if (appName is null || title is null || ns is null || itemId is null || !isGame || isDlc)
             {
                 return null;
             }
@@ -64,6 +76,13 @@ internal static class EpicLibrary
             var installDir = Str(root, "InstallLocation");
             var exe = Str(root, "LaunchExecutable");
             var exePath = installDir is not null && exe is not null ? Path.Combine(installDir, exe) : null;
+
+            // Epic sets bIsIncompleteInstall while updating an installed game too, keeping CompleteVersion
+            // (and the game's exe) until the patch finishes; a brand-new download has neither.
+            if (incomplete && Str(root, "CompleteVersion") is null && (exePath is null || !(exeExists ?? File.Exists)(exePath)))
+            {
+                return null;
+            }
 
             return new Game(
                 Key: $"epic:{appName}",
@@ -75,7 +94,7 @@ internal static class EpicLibrary
                 InstallDirectory: installDir,
                 ExecutablePath: exePath);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException)
         {
             return null;
         }

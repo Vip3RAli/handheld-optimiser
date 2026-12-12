@@ -458,6 +458,9 @@ internal static class GameProfiles
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "HandheldOptimiser", "Presets");
 
+    private static readonly JsonSerializerOptions PresetJsonOptions = new() { WriteIndented = true };
+    private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
+
     /// <summary>Exports a game's profile to a shareable JSON preset file and returns the saved path.</summary>
     public static string? ExportPreset(Game game, GameProfile profile, string? folder = null)
     {
@@ -471,7 +474,7 @@ internal static class GameProfiles
         try
         {
             Directory.CreateDirectory(dir);
-            var safeTitle = string.Concat(game.Title.Where(c => !Path.GetInvalidFileNameChars().Contains(c))).Trim();
+            var safeTitle = string.Concat(game.Title.Where(c => !InvalidFileNameChars.Contains(c))).Trim();
             if (safeTitle.Length == 0)
             {
                 safeTitle = "game";
@@ -484,7 +487,7 @@ internal static class GameProfiles
                 key = game.Key,
                 profile = formatted
             };
-            var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+            var json = JsonSerializer.Serialize(payload, PresetJsonOptions);
             File.WriteAllText(filePath, json);
             return filePath;
         }

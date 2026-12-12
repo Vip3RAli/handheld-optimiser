@@ -119,8 +119,47 @@ internal sealed class GameSession
         }
     }
 
+    /// <summary>Whether <paramref name="processId"/> is running from this game's folder.</summary>
+    public bool OwnsProcess(int processId) =>
+        _folder is not null
+        && processId != 0
+        && Native.ProcessPath(processId) is { } path
+        && path.StartsWith(_folder, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
-    /// The game's main window, to put back in front after the device wakes, or 0 when none of its
+    /// Picks the best main window from candidates: the largest visible, non-minimised window, or the first
+    /// non-zero handle as a fallback so minimised games can still be restored.
+    /// </summary>
+    internal static nint PickMainWindow(IEnumerable<(nint Handle, bool Visible, bool Minimised, long Area)> candidates)
+    {
+        nint bestVisible = 0;
+        var bestArea = -1L;
+        nint fallback = 0;
+
+        foreach (var (handle, visible, minimised, area) in candidates)
+        {
+            if (handle == 0)
+            {
+                continue;
+            }
+
+            if (fallback == 0)
+            {
+                fallback = handle;
+            }
+
+            if (visible && !minimised && area > bestArea)
+            {
+                bestVisible = handle;
+                bestArea = area;
+            }
+        }
+
+        return bestVisible != 0 ? bestVisible : fallback;
+    }
+
+    /// <summary>
+    /// The game's main window, to put back in front after launch or wake, or 0 when none of its
     /// processes has one. Call it off the UI thread.
     /// </summary>
     public nint MainWindow()
@@ -133,13 +172,15 @@ internal sealed class GameSession
         var running = Find(_folder);
         try
         {
+            var candidates = new List<(nint Handle, bool Visible, bool Minimised, long Area)>();
             foreach (var process in running)
             {
                 try
                 {
-                    if (process.MainWindowHandle != 0)
+                    var handle = process.MainWindowHandle;
+                    if (handle != 0)
                     {
-                        return process.MainWindowHandle;
+                        candidates.Add((handle, Native.IsWindowVisible(handle), Native.IsMinimised(handle), Native.WindowArea(handle)));
                     }
                 }
                 catch (InvalidOperationException)
@@ -148,7 +189,7 @@ internal sealed class GameSession
                 }
             }
 
-            return 0;
+            return PickMainWindow(candidates);
         }
         finally
         {

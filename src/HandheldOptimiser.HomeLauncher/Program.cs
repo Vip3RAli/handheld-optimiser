@@ -321,7 +321,9 @@ internal static class Program
             return;
         }
 
-        Log(Library.GameBarControls.Open() ? "Opened Game Bar" : "Could not open Game Bar: Windows would not take Win+G");
+        Log(Library.GameBarControls.OpenAsync().GetAwaiter().GetResult()
+            ? "Opened Game Bar"
+            : "Could not open Game Bar: Windows would not take Win+G");
     }
 
     private static (string Target, string? CustomPath, string? CustomArgs) ReadSettings()

@@ -146,6 +146,8 @@ internal static class GameCatalog
                 ? new[] { game.LaunchArguments, storeArguments, CustomArguments(game) }.Where(a => !string.IsNullOrWhiteSpace(a))
                 : [];
 
+            Native.AllowSetForegroundWindow(Native.AsfwAny);
+
             Process.Start(new ProcessStartInfo(game.LaunchTarget)
             {
                 Arguments = string.Join(' ', arguments),
