@@ -176,7 +176,7 @@ public sealed class SummaryRecommendationsTests
         Assert.Contains("AutoTdpProtocol.LightingOff, AutoTdpProtocol.LightingLow, AutoTdpProtocol.LightingMedium, AutoTdpProtocol.LightingHigh, AutoTdpProtocol.LightingBattery", code);
         foreach (var action in AutoTdpProtocol.PaddleActions)
         {
-            Assert.Contains($"\"{action}\"", File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.PowerService", "AutoTdpProtocol.Names.cs")));
+            Assert.Contains($"\"{action}\"", File.ReadAllText(Path.Combine(RepoRoot(), "src", "HandheldOptimiser.PowerProtocol", "AutoTdpProtocol.Names.cs")));
         }
     }
 
