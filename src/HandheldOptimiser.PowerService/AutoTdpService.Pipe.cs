@@ -35,7 +35,7 @@ internal sealed partial class AutoTdpService
 
             // Another program holds the name. Nothing can reach this service, so it ends.
             Log.Write($"Could not open the pipe: {ex.Message}");
-            _ = Task.Run(EndSelf);
+            _ = Task.Run(EndSelf, CancellationToken.None);
             return;
         }
 

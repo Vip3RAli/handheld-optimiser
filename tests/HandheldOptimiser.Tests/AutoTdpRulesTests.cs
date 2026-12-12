@@ -256,4 +256,70 @@ public class AutoTdpRulesTests
     {
         Assert.Equal(expected, AutoTdpRules.IsSuppressed(program, suppressed));
     }
+
+    [Fact]
+    public void Outside_launch_resolves_saved_profile_fps_learned_watts_and_power_source_off_override()
+    {
+        var keys = new[] { "C:\\Program Files\\Epic Games\\Fortnite\\\tepic:Fortnite" };
+        Assert.Equal("epic:Fortnite", AutoTdpRules.GameKeyForFolder(@"c:\program files\epic games\fortnite", keys));
+
+        var plugged = AutoTdpRules.ResolveOutsideLaunch(
+            sharedProfile: "fps=45;fan=dynamic",
+            batteryProfile: "fps=off",
+            pluggedProfile: "fps=60;boost=efficient",
+            onBattery: false,
+            fallbackFps: 30,
+            learnedWatts: 20);
+        Assert.Equal(new AutoTdpRules.OutsideLaunchSettings(Enabled: true, TargetFps: 60, StartWatts: 20), plugged);
+
+        var battery = AutoTdpRules.ResolveOutsideLaunch(
+            sharedProfile: "fps=45;fan=dynamic",
+            batteryProfile: "fps=off",
+            pluggedProfile: "fps=60;boost=efficient",
+            onBattery: true,
+            fallbackFps: 30,
+            learnedWatts: 20);
+        Assert.False(battery.Enabled);
+    }
+
+    [Fact]
+    public void Outside_launch_reads_the_library_settings_it_saves_as_text()
+    {
+        // LibrarySettings writes AutoTdpFps and AutoTdpTemperature as REG_SZ, as on the Ally ("60", "80").
+        Assert.Equal(60, AutoTdpRules.OutsideLaunchFps("60", engineFps: 40));
+        Assert.Equal(80, AutoTdpRules.OutsideLaunchTemperature("80"));
+
+        // A DWORD is read too, and nonsense falls back.
+        Assert.Equal(45, AutoTdpRules.OutsideLaunchFps(45, engineFps: 40));
+        Assert.Equal(40, AutoTdpRules.OutsideLaunchFps("sixty", engineFps: 40));
+        Assert.Equal(0, AutoTdpRules.OutsideLaunchTemperature(null));
+    }
+
+    [Fact]
+    public void Outside_launch_keeps_the_widget_frame_rate_when_the_library_has_none()
+    {
+        // The library's 0 is its default, "no frame rate of its own", so Auto carries on at the widget's.
+        Assert.Equal(40, AutoTdpRules.OutsideLaunchFps("0", engineFps: 40));
+        Assert.Equal(40, AutoTdpRules.OutsideLaunchFps(null, engineFps: 40));
+        Assert.Equal(AutoTdpProtocol.HighestFps, AutoTdpRules.OutsideLaunchFps("999", engineFps: 40));
+    }
+
+    [Fact]
+    public void Process_path_cache_reuses_active_entries_until_ttl_expires()
+    {
+        var calls = 0;
+        var cache = new ProcessPathCache(pid =>
+        {
+            calls++;
+            return pid == 42 ? @"C:\Games\Game.exe" : null;
+        }, TimeSpan.FromSeconds(10));
+
+        var now = new DateTime(2026, 12, 7, 0, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(@"C:\Games\Game.exe", cache.Get(42, now));
+        Assert.Equal(@"C:\Games\Game.exe", cache.Get(42, now.AddSeconds(5)));
+        Assert.Equal(1, calls);
+
+        Assert.Equal(@"C:\Games\Game.exe", cache.Get(42, now.AddSeconds(11)));
+        Assert.Equal(2, calls);
+    }
 }

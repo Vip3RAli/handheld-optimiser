@@ -31,4 +31,21 @@ public class PowerLimitTests
     [InlineData(60, 15, null)]
     public void A_power_limit_without_a_target_is_fixed(int targetFps, int powerLimit, int? expected) =>
         Assert.Equal(expected, PowerLimits.Fixed(targetFps, powerLimit));
+
+    [Fact]
+    public void Ac_boost_thermal_cut_waits_for_cooldown_before_resuming_bursts()
+    {
+        var cut = PowerLimits.NextThermalCut(currentlyCut: false, temperature: 77, temperatureLimit: 80);
+        Assert.True(cut);
+
+        // At 75 °C it stays cut instead of re-enabling 38/48 W bursts 1 °C below the threshold.
+        cut = PowerLimits.NextThermalCut(cut, temperature: 75, temperatureLimit: 80);
+        Assert.True(cut);
+        Assert.Equal(new PowerEnvelope(25, 25, 25), PowerLimits.Envelope(25, allowAcBoost: true, onBattery: false, 75, 80, cut));
+
+        // At 73 °C (7 degrees below 80 °C) bursts resume cleanly.
+        cut = PowerLimits.NextThermalCut(cut, temperature: 73, temperatureLimit: 80);
+        Assert.False(cut);
+        Assert.Equal(new PowerEnvelope(25, 38, 48), PowerLimits.Envelope(25, allowAcBoost: true, onBattery: false, 73, 80, cut));
+    }
 }

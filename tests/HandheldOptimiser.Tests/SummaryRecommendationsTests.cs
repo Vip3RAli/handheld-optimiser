@@ -118,17 +118,31 @@ public sealed class SummaryRecommendationsTests
     public void Lighting_off_sends_zero_brightness_and_active_modes_send_colour_and_commit()
     {
         var offReports = AllyCommands.LightingReports(AutoTdpProtocol.LightingOff);
-        var single = Assert.Single(offReports);
-        Assert.Equal(AllyCommands.ReportId, single[0]);
-        Assert.Equal(0xBA, single[1]);
-        Assert.Equal(0, single[4]);
+        Assert.Equal(5, offReports.Length);
+        Assert.Equal(AllyCommands.ReportId, offReports[0][0]);
+        Assert.Equal(0xD1, offReports[0][1]);
+        Assert.Equal(0x09, offReports[0][2]);
+        Assert.Equal(0x01, offReports[0][3]);
+        Assert.Equal(0x00, offReports[0][4]);
+        Assert.Equal(AllyCommands.ReportId, offReports[1][0]);
+        Assert.Equal(0xBA, offReports[1][1]);
+        Assert.Equal(0, offReports[1][4]);
+        Assert.Equal(0xB3, offReports[2][1]);
+        Assert.Equal([0, 0, 0], offReports[2][4..7]);
+        Assert.Equal(0xB5, offReports[3][1]);
+        Assert.Equal(0xB4, offReports[4][1]);
 
         var highReports = AllyCommands.LightingReports(AutoTdpProtocol.LightingHigh);
-        Assert.Equal(4, highReports.Length);
-        Assert.Equal(3, highReports[0][4]);
-        Assert.Equal(0xB3, highReports[1][1]);
-        Assert.Equal(0xB5, highReports[2][1]);
-        Assert.Equal(0xB4, highReports[3][1]);
+        Assert.Equal(5, highReports.Length);
+        Assert.Equal(AllyCommands.ReportId, highReports[0][0]);
+        Assert.Equal(0xD1, highReports[0][1]);
+        Assert.Equal(0x09, highReports[0][2]);
+        Assert.Equal(0x01, highReports[0][3]);
+        Assert.Equal(0x02, highReports[0][4]);
+        Assert.Equal(3, highReports[1][4]);
+        Assert.Equal(0xB3, highReports[2][1]);
+        Assert.Equal(0xB5, highReports[3][1]);
+        Assert.Equal(0xB4, highReports[4][1]);
     }
 
     [Theory]
@@ -138,7 +152,7 @@ public sealed class SummaryRecommendationsTests
     [InlineData("not a colour", 0x10, 0x7C, 0x10)]
     public void The_chosen_colour_is_what_the_colour_report_carries(string colour, byte r, byte g, byte b)
     {
-        var colourReport = AllyCommands.LightingReports(AutoTdpProtocol.LightingMedium, null, colour)[1];
+        var colourReport = AllyCommands.LightingReports(AutoTdpProtocol.LightingMedium, null, colour)[2];
         Assert.Equal(0xB3, colourReport[1]);
         Assert.Equal([r, g, b], colourReport[4..7]);
     }
@@ -146,7 +160,7 @@ public sealed class SummaryRecommendationsTests
     [Fact]
     public void Battery_mode_colours_by_the_charge_whatever_colour_is_chosen()
     {
-        var colourReport = AllyCommands.LightingReports(AutoTdpProtocol.LightingBattery, 10, AutoTdpProtocol.ColourBlue)[1];
+        var colourReport = AllyCommands.LightingReports(AutoTdpProtocol.LightingBattery, 10, AutoTdpProtocol.ColourBlue)[2];
         var (r, g, b) = AllyCommands.BatteryColour(10);
         Assert.Equal([r, g, b], colourReport[4..7]);
     }

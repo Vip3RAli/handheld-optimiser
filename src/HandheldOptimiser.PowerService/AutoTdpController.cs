@@ -80,6 +80,7 @@ internal sealed class AutoTdpController
     private const int SmallestStepDown = 2;
 
     private const int CoolBy = 3;
+    private const int WarmMargin = 2;
     private const int HeatStep = 2;
 
     private static readonly TimeSpan SettleAfterRaise = TimeSpan.FromSeconds(2);
@@ -115,6 +116,7 @@ internal sealed class AutoTdpController
 
     // The game needed this much, so the limit is not stepped below it until the time given.
     private int _floor;
+    private int _bouncedFloor;
     private DateTime _lastLowered = DateTime.MinValue;
     private DateTime _floorUntil = DateTime.MinValue;
     private TimeSpan _floorHold = FirstFloorHold;
@@ -211,7 +213,7 @@ internal sealed class AutoTdpController
 
     private int? TickCore(DateTime now, double fps, double? temperature, double? lowFps)
     {
-        if (CoolDown(now, temperature) is { } cooler)
+        if (CoolDown(now, temperature, gameplay: fps >= MinFrames) is { } cooler)
         {
             return cooler;
         }
@@ -365,15 +367,31 @@ internal sealed class AutoTdpController
 
             _atTopSince = null;
 
+            // Already right below the temperature limit: let the fans catch up rather than pushing into a cut.
+            if (temperature is { } warm && warm >= _settings.TemperatureLimit - WarmMargin)
+            {
+                State = AutoTdpState.Holding;
+                return null;
+            }
+
             var shortBy = (target - middle) / target;
             var step = shortBy > 0.25 ? 3 : shortBy > 0.12 ? 2 : 1;
             var raised = Math.Min(Watts + step, ceiling);
 
             // What the game needs for now, so not stepped below until the hold is over. Short of frames
-            // soon after a step down means that step went too far, so the hold doubles each time.
-            _floorHold = now - _lastLowered < RecentlyLowered
-                ? (_floorHold * 2 > LongestFloorHold ? LongestFloorHold : _floorHold * 2)
-                : FirstFloorHold;
+            // soon after a step down means that step went too far, so the hold doubles each time and keeps
+            // that longer memory across further climbs until lowering succeeds cleanly.
+            if (now - _lastLowered < RecentlyLowered)
+            {
+                _floorHold = _floorHold * 2 > LongestFloorHold ? LongestFloorHold : _floorHold * 2;
+                _lastLowered = DateTime.MinValue;
+                _bouncedFloor = Math.Max(_bouncedFloor, raised);
+            }
+            else if (_bouncedFloor > 0)
+            {
+                _bouncedFloor = Math.Max(_bouncedFloor, raised);
+            }
+
             _floor = raised;
             _floorUntil = now + _floorHold;
 
@@ -395,8 +413,15 @@ internal sealed class AutoTdpController
             }
 
             _cleanLowers++;
+            var nearBouncedEdge = _bouncedFloor > 0 && Watts <= _bouncedFloor + 2;
             var spare = (LongMiddle() - target) / target;
-            var step = spare > 0.60 ? 3 : (spare > 0.25 || _cleanLowers >= 3) ? 2 : 1;
+            var step = spare > 0.60 ? 3 : (spare > 0.25 || (_cleanLowers >= 3 && !nearBouncedEdge)) ? 2 : 1;
+            if (_cleanLowers >= 3 && Watts < _bouncedFloor - 2)
+            {
+                _floorHold = FirstFloorHold;
+                _bouncedFloor = 0;
+            }
+
             State = AutoTdpState.Lowering;
             _lastLowered = now;
             return Change(now, Math.Max(Watts - step, floor), SettleAfterLower);
@@ -407,7 +432,7 @@ internal sealed class AutoTdpController
     }
 
     /// <summary>Lowers the limit at the temperature limit, and lets it back up slowly once cooler.</summary>
-    private int? CoolDown(DateTime now, double? temperature)
+    private int? CoolDown(DateTime now, double? temperature, bool gameplay)
     {
         if (temperature is not { } degrees)
         {
@@ -416,7 +441,9 @@ internal sealed class AutoTdpController
 
         if (degrees >= _settings.TemperatureLimit)
         {
-            if (!_hot)
+            // Loading-screen shader spikes at 0 fps still cut power right away to cool the chip, without
+            // counting toward the 10-minute gameplay heat ceiling.
+            if (!_hot && gameplay)
             {
                 RememberHeat(now);
             }
@@ -794,6 +821,11 @@ internal sealed class AutoTdpController
         if (_floor > maxWatts)
         {
             _floor = maxWatts;
+        }
+
+        if (_bouncedFloor > maxWatts)
+        {
+            _bouncedFloor = maxWatts;
         }
 
         if (_heatCeiling is { } heat && heat >= maxWatts)

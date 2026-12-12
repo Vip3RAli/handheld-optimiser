@@ -87,7 +87,9 @@ internal static partial class SessionLauncher
 
         try
         {
-            var outputBytes = new MemoryStream();
+            var outputGate = new object();
+            var outputStopped = false;
+            using var outputBytes = new MemoryStream();
             var readTask = Task.Run(() =>
             {
                 try
@@ -97,43 +99,66 @@ internal static partial class SessionLauncher
                     int read;
                     while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
                     {
-                        var room = OutputPipeSize - (int)outputBytes.Length;
-                        if (room > 0)
+                        lock (outputGate)
                         {
-                            outputBytes.Write(buffer, 0, Math.Min(read, room));
+                            if (outputStopped)
+                            {
+                                break;
+                            }
+
+                            var room = OutputPipeSize - (int)outputBytes.Length;
+                            if (room > 0)
+                            {
+                                outputBytes.Write(buffer, 0, Math.Min(read, room));
+                            }
                         }
                     }
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException)
                 {
                 }
             });
 
-            if (WaitForSingleObject(handle, (uint)timeout.TotalMilliseconds) != WaitObject0)
+            try
             {
-                TerminateProcess(handle, 1);
-                CancelIoEx(reader, 0);
-                readTask.Wait(TimeSpan.FromMilliseconds(200));
-                return "It did not finish in time.";
-            }
+                if (WaitForSingleObject(handle, (uint)timeout.TotalMilliseconds) != WaitObject0)
+                {
+                    TerminateProcess(handle, 1);
+                    CancelIoEx(reader, 0);
+                    readTask.Wait(TimeSpan.FromMilliseconds(200));
+                    return "It did not finish in time.";
+                }
 
-            if (!GetExitCodeProcess(handle, out var code))
+                if (!GetExitCodeProcess(handle, out var code))
+                {
+                    CancelIoEx(reader, 0);
+                    readTask.Wait(TimeSpan.FromMilliseconds(200));
+                    return $"Its result could not be read (error {Marshal.GetLastPInvokeError()}).";
+                }
+
+                exitCode = (int)code;
+
+                if (!readTask.Wait(TimeSpan.FromSeconds(1)))
+                {
+                    CancelIoEx(reader, 0);
+                    readTask.Wait(TimeSpan.FromMilliseconds(200));
+                }
+
+                lock (outputGate)
+                {
+                    outputStopped = true;
+                    output = System.Text.Encoding.UTF8.GetString(outputBytes.GetBuffer(), 0, (int)outputBytes.Length);
+                }
+
+                return null;
+            }
+            finally
             {
-                CancelIoEx(reader, 0);
-                readTask.Wait(TimeSpan.FromMilliseconds(200));
-                return $"Its result could not be read (error {Marshal.GetLastPInvokeError()}).";
+                lock (outputGate)
+                {
+                    outputStopped = true;
+                }
             }
-
-            exitCode = (int)code;
-
-            if (!readTask.Wait(TimeSpan.FromSeconds(1)))
-            {
-                CancelIoEx(reader, 0);
-                readTask.Wait(TimeSpan.FromMilliseconds(200));
-            }
-
-            output = System.Text.Encoding.UTF8.GetString(outputBytes.GetBuffer(), 0, (int)outputBytes.Length);
-            return null;
         }
         finally
         {
