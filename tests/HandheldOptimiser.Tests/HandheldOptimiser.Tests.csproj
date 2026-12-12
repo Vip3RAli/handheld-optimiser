@@ -25,34 +25,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\HandheldOptimiser\HandheldOptimiser.csproj" />
     <ProjectReference Include="..\..\src\HandheldOptimiser.HomeLauncher\HandheldOptimiser.HomeLauncher.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!--
-      The TDP Engine controller and the service's request rules are pure logic, so they are built in here
-      rather than the service referenced: the service and the launcher share the protocol's types, which
-      would then be in two references. The protocol itself comes from the launcher, which builds it in.
-    -->
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\AllyButtons.cs" Link="AllyButtons.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\AllyCommands.cs" Link="AllyCommands.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\AllyControllers.cs" Link="AllyControllers.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\AutoTdpController.cs" Link="AutoTdpController.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\AutoTdpRules.cs" Link="AutoTdpRules.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\AutoMode.cs" Link="AutoMode.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\BatteryCare.cs" Link="BatteryCare.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\FineFans.cs" Link="FineFans.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\CpuBoostRules.cs" Link="CpuBoostRules.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\OverlayRules.cs" Link="OverlayRules.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\FanCurves.cs" Link="FanCurves.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\DynamicFans.cs" Link="DynamicFans.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\DesktopFans.cs" Link="DesktopFans.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\FrameCounter.cs" Link="FrameCounter.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\GameLock.cs" Link="GameLock.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\GpuMemory.cs" Link="GpuMemory.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\MonotonicClock.cs" Link="MonotonicClock.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\PowerLimits.cs" Link="PowerLimits.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\StandbyMemory.cs" Link="StandbyMemory.cs" />
-    <Compile Include="..\..\src\HandheldOptimiser.PowerService\Log.cs" Link="Log.cs" />
+    <ProjectReference Include="..\..\src\HandheldOptimiser.PowerProtocol\HandheldOptimiser.PowerProtocol.csproj" />
+    <ProjectReference Include="..\..\src\HandheldOptimiser.PowerService\HandheldOptimiser.PowerService.csproj" />
   </ItemGroup>
 
 </Project>

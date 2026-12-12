@@ -27,6 +27,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="HandheldOptimiser.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HandheldOptimiser.PowerProtocol\HandheldOptimiser.PowerProtocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.12" />
   </ItemGroup>
 
