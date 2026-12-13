@@ -32,8 +32,19 @@ public class WallpapersTests
     }
 
     [Fact]
+    public void Finds_Epics_wide_art_in_its_services_answer()
+    {
+        using var answer = JsonDocument.Parse("""
+            {"abc":{"id":"abc","title":"Aven Colony","keyImages":[
+              {"type":"DieselGameBox","url":"https://cdn1.epicgames.com/box","width":2560,"height":1440}]}}
+            """);
+
+        Assert.Equal(["https://cdn1.epicgames.com/box"], Wallpapers.EpicArt(answer, "abc", "x"));
+    }
+
+    [Fact]
     public void Reads_the_catalogue_id_from_an_Epic_launch_address() =>
-        Assert.Equal("item", Wallpapers.EpicItemId("com.epicgames.launcher://apps/ns%3Aitem%3AApp?action=launch&silent=true"));
+        Assert.Equal(("ns", "item"), Wallpapers.EpicIds("com.epicgames.launcher://apps/ns%3Aitem%3AApp?action=launch&silent=true"));
 
     [Fact]
     public void Puts_Microsofts_untitled_art_first()

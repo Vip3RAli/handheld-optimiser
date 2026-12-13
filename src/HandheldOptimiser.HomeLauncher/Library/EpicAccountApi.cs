@@ -103,6 +103,20 @@ internal static class EpicAccountApi
         }
     }
 
+    private static string ItemUrl(string ns, string itemId) =>
+        $"{CatalogUrl}{Uri.EscapeDataString(ns)}/bulk/items?id={Uri.EscapeDataString(itemId)}"
+        + "&includeDLCDetails=true&includeMainGameDetails=true&country=US&locale=en-US";
+
+    /// <summary>Epic's catalogue entry for a game, under its id, or null when not signed in or Epic could not be asked.</summary>
+    public static async Task<string?> CatalogItemAsync(string ns, string itemId, CancellationToken cancel = default) =>
+        await FreshAsync(cancel) is { AccessToken: { } access }
+            ? await EpicAuth.GetAsync(ItemUrl(ns, itemId), access, "catalogue", cancel)
+            : null;
+
+    /// <summary>The signed-in account's games, from the list as last kept.</summary>
+    public static IEnumerable<EpicOwnedGame> OwnedGames() =>
+        StoreSessions.Get(GameStore.Epic) is { } session ? ReadOwned(OwnedPath(session.AccountId)).Where(g => g.IsGame) : [];
+
     /// <summary>
     /// Lists the account's library again and keeps it on disk, asking the catalogue only about entries not
     /// seen before.
@@ -160,9 +174,7 @@ internal static class EpicAccountApi
             try
             {
                 Interlocked.Increment(ref asked);
-                var url = $"{CatalogUrl}{Uri.EscapeDataString(record.Namespace)}/bulk/items?id={Uri.EscapeDataString(record.CatalogItemId)}"
-                    + "&includeDLCDetails=true&includeMainGameDetails=true&country=US&locale=en-US";
-                return await EpicAuth.GetAsync(url, access, "catalogue", cancel) is { } json ? ParseCatalogItem(json, record) : null;
+                return await EpicAuth.GetAsync(ItemUrl(record.Namespace, record.CatalogItemId), access, "catalogue", cancel) is { } json ? ParseCatalogItem(json, record) : null;
             }
             finally
             {
@@ -282,10 +294,7 @@ internal static class EpicAccountApi
     }
 
     /// <summary>The signed-in account's game with an app name, from the list as last kept, or null.</summary>
-    public static EpicOwnedGame? Find(string appName) =>
-        StoreSessions.Get(GameStore.Epic) is { } session
-            ? ReadOwned(OwnedPath(session.AccountId)).FirstOrDefault(g => g.IsGame && g.AppName == appName)
-            : null;
+    public static EpicOwnedGame? Find(string appName) => OwnedGames().FirstOrDefault(g => g.AppName == appName);
 
     /// <summary>
     /// The account's games as games to install, with the key the Epic scanners give the same game and the

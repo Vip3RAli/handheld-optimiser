@@ -116,6 +116,7 @@ internal static partial class StoreAccounts
     {
         GameStore.Steam => SteamLibrary.SteamDirectory() is not null,
         GameStore.Epic => Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher"))
+            || Directory.Exists(EpicLibrary.NewLauncherDir)
             || Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EpicGamesLauncher")),
         GameStore.Ea => EaExePath() is not null
             || Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Electronic Arts", "EA Desktop")),
