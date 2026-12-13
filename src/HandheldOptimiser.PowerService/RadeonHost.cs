@@ -22,7 +22,11 @@ internal sealed class RadeonHost
 
     // Read again at most this often while the widget shows these settings, so a change made in Radeon Software or
     // another app shows there, without starting a program every couple of seconds.
-    private static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(10);
+
+    // The widget asks every two seconds while it can be seen. Asked again after longer than this, it has just
+    // been opened, perhaps straight from Radeon Software, so the settings are read at once.
+    private static readonly TimeSpan OpenedAfter = TimeSpan.FromSeconds(5);
 
     // The longest gap once reads keep finding nothing.
     private static readonly TimeSpan LongestGap = TimeSpan.FromMinutes(5);
@@ -31,6 +35,7 @@ internal sealed class RadeonHost
     private readonly object _gate = new();
     private RadeonState _state = RadeonState.Unknown;
     private DateTime _readAt = DateTime.MinValue;
+    private DateTime _wantedAt = DateTime.MinValue;
     private int _foundNothing;
     private Task? _reading;
 
@@ -54,9 +59,15 @@ internal sealed class RadeonHost
         {
             lock (_gate)
             {
-                if (_reading is null && (wait || DateTime.UtcNow - _readAt > Gap(_foundNothing)))
+                var now = DateTime.UtcNow;
+                if (_reading is null && (wait || IsDue(now - _readAt, now - _wantedAt, _foundNothing)))
                 {
                     _reading = Task.Run(Read, CancellationToken.None);
+                }
+
+                if (wanted)
+                {
+                    _wantedAt = now;
                 }
 
                 read = _reading;
@@ -73,6 +84,10 @@ internal sealed class RadeonHost
             return With(status, _state);
         }
     }
+
+    /// <summary>Whether the widget's request starts a read: it has just been opened, or the last read is old.</summary>
+    public static bool IsDue(TimeSpan sinceRead, TimeSpan sinceWanted, int foundNothing) =>
+        sinceWanted > OpenedAfter || sinceRead > Gap(foundNothing);
 
     /// <summary>
     /// How long to leave it before the next background read, after <paramref name="foundNothing"/> reads in a row

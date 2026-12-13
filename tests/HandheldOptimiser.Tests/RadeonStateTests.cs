@@ -76,14 +76,23 @@ public class RadeonStateTests
     }
 
     [Theory]
-    [InlineData(0, 30)]
-    [InlineData(1, 30)]
-    [InlineData(2, 60)]
-    [InlineData(4, 240)]
-    [InlineData(5, 300)]
+    [InlineData(0, 10)]
+    [InlineData(1, 10)]
+    [InlineData(2, 20)]
+    [InlineData(4, 80)]
+    [InlineData(6, 300)]
     [InlineData(int.MaxValue, 300)]
     public void Reads_that_keep_finding_nothing_are_spread_out(int foundNothing, int seconds) =>
         Assert.Equal(TimeSpan.FromSeconds(seconds), RadeonHost.Gap(foundNothing));
+
+    [Theory]
+    [InlineData(4, 2, 0, false)]
+    [InlineData(11, 2, 0, true)]
+    [InlineData(4, 60, 0, true)]
+    [InlineData(30, 2, 6, false)]
+    [InlineData(30, 60, 6, true)]
+    public void The_widget_opened_again_has_the_settings_read_at_once(int sinceRead, int sinceWanted, int foundNothing, bool due) =>
+        Assert.Equal(due, RadeonHost.IsDue(TimeSpan.FromSeconds(sinceRead), TimeSpan.FromSeconds(sinceWanted), foundNothing));
 
     [Fact]
     public void Radeon_settings_are_only_read_when_asked_for()
