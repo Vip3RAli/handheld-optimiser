@@ -43,7 +43,7 @@ internal static class GameBarControls
     /// <returns>False when Game Bar could not be opened either way.</returns>
     public static Task<bool> OpenAsync(CancellationToken cancel = default) =>
         OpenAsync(
-            AutoTdp.StatusAsync,
+            () => AutoTdp.StatusAsync(withRadeon: false),
             AutoTdp.SetControllerModeAsync,
             AutoTdp.ReleaseControllerModeAsync,
             ct => OpenOnWidgetAsync(GameBarState.IsOpen, Task.Delay, ct),

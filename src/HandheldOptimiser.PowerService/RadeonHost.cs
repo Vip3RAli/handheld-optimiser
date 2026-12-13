@@ -16,53 +16,88 @@ internal sealed class RadeonHost
     // Longer than a run ever takes, so a stuck driver does not hold the widget's answer for long.
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
-    // Read again at most this often while answers are asked for, so a change made in Radeon Software or another
-    // app shows in the widget, without starting a program every couple of seconds while the widget is open.
+    // How long an answer is held up for a client that waits for the read. The library gives up on an answer after
+    // five seconds, so this is less than that.
+    private static readonly TimeSpan WaitFor = TimeSpan.FromSeconds(3);
+
+    // Read again at most this often while the widget shows these settings, so a change made in Radeon Software or
+    // another app shows there, without starting a program every couple of seconds.
     private static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(30);
+
+    // The longest gap once reads keep finding nothing.
+    private static readonly TimeSpan LongestGap = TimeSpan.FromMinutes(5);
 
     private readonly string _launcher = Path.Combine(AppContext.BaseDirectory, LauncherExe);
     private readonly object _gate = new();
     private RadeonState _state = RadeonState.Unknown;
     private DateTime _readAt = DateTime.MinValue;
-    private bool _reading;
+    private int _foundNothing;
+    private Task? _reading;
 
     /// <summary>
-    /// The status with the Radeon settings as last read, null for each until a read has found it. A read due is
-    /// started in the background, so the answer is never held up for it: its result shows in the next answer.
+    /// The status with the Radeon settings as last read, null for each until a read has found it. Each read starts
+    /// the launcher in the player's session, so there is one only for a client that shows or uses these settings.
+    /// Every other client, such as the overlay each second, is answered with what is already known.
     /// </summary>
-    public AutoTdpStatus AddTo(AutoTdpStatus status)
+    /// <param name="wanted">
+    /// Starts a read in the background when one is due. The answer is not held up for it: its result shows in the
+    /// next answer, which suits the widget, as it asks every couple of seconds.
+    /// </param>
+    /// <param name="wait">
+    /// Reads now and answers with the result. For the library, which asks once and acts on the answer: a game's
+    /// profile puts back the settings it was told of here.
+    /// </param>
+    public async Task<AutoTdpStatus> AddToAsync(AutoTdpStatus status, bool wanted, bool wait, CancellationToken cancel)
     {
-        RadeonState state;
-        bool read;
-        lock (_gate)
+        Task? read = null;
+        if (wanted || wait)
         {
-            state = _state;
-            read = !_reading && DateTime.UtcNow - _readAt > ReadEvery;
-            if (read)
+            lock (_gate)
             {
-                _reading = true;
+                if (_reading is null && (wait || DateTime.UtcNow - _readAt > Gap(_foundNothing)))
+                {
+                    _reading = Task.Run(Read, CancellationToken.None);
+                }
+
+                read = _reading;
             }
         }
 
-        if (read)
+        if (wait && read is not null)
         {
-            _ = Task.Run(() =>
-            {
-                try
-                {
-                    Run(RadeonState.Argument);
-                }
-                finally
-                {
-                    lock (_gate)
-                    {
-                        _reading = false;
-                    }
-                }
-            });
+            await Task.WhenAny(read, Task.Delay(WaitFor, cancel)).ConfigureAwait(false);
         }
 
-        return With(status, state);
+        lock (_gate)
+        {
+            return With(status, _state);
+        }
+    }
+
+    /// <summary>
+    /// How long to leave it before the next background read, after <paramref name="foundNothing"/> reads in a row
+    /// that found nothing. The widget keeps asking while nothing is known, as it hides its GPU tab until then, so
+    /// on a device without AMD's driver, or with the screen locked, the gap doubles each time up to the longest.
+    /// </summary>
+    public static TimeSpan Gap(int foundNothing)
+    {
+        var gap = ReadEvery * Math.Pow(2, Math.Clamp(foundNothing - 1, 0, 10));
+        return gap < LongestGap ? gap : LongestGap;
+    }
+
+    private void Read()
+    {
+        try
+        {
+            Run(RadeonState.Argument);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _reading = null;
+            }
+        }
     }
 
     /// <summary>The status carrying <paramref name="state"/>.</summary>
@@ -113,6 +148,7 @@ internal sealed class RadeonHost
         lock (_gate)
         {
             _readAt = DateTime.UtcNow;
+            _foundNothing = state is null || state == RadeonState.Unknown ? _foundNothing + 1 : 0;
             if (state is { } found)
             {
                 _state = found;

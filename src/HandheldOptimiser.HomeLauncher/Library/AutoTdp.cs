@@ -170,8 +170,12 @@ internal static partial class AutoTdp
     });
 
     /// <summary>TDP Engine's status, with the controller's state while it replaces Armoury Crate, or null when not running.</summary>
-    public static async Task<AutoTdpStatus?> StatusAsync() =>
-        ServiceRunning() ? await SendAsync(new AutoTdpRequest(AutoTdpProtocol.Status)) : null;
+    /// <param name="withRadeon">
+    /// Has the Radeon settings read first, which takes over half a second. Without it they are whatever TDP
+    /// Engine last knew, which may be old or nothing at all.
+    /// </param>
+    public static async Task<AutoTdpStatus?> StatusAsync(bool withRadeon) =>
+        ServiceRunning() ? await SendAsync(new AutoTdpRequest(AutoTdpProtocol.Status, WaitForRadeon: withRadeon ? true : null)) : null;
 
     /// <summary>Sets the processor boost mode through the power service, or returns null if the service is not running.</summary>
     public static async Task<AutoTdpStatus?> SetCpuBoostModeAsync(string mode) =>

@@ -265,6 +265,7 @@ namespace HandheldOptimiser.PowerService
             public const string BrightnessDisplay = "BrightnessDisplay";
             public const string BrightnessLevel = "BrightnessLevel";
             public const string WantDisplays = "WantDisplays";
+            public const string WantRadeon = "WantRadeon";
             public const string Displays = "Displays";
         }
 

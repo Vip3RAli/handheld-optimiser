@@ -152,7 +152,8 @@ internal sealed partial class AutoTdpService
         status = _engine.AddTo(status);
         status = _gpuMemory.AddTo(status);
         status = _batteryCare.AddTo(status);
-        status = _radeon.AddTo(status);
+        status = await _radeon.AddToAsync(status, wanted: request?.WantRadeon == true, wait: request?.WaitForRadeon == true, cancel)
+            .ConfigureAwait(false);
         status = _brightness.AddTo(status, wanted: request?.WantDisplays == true);
 
         var allowRestart = false;

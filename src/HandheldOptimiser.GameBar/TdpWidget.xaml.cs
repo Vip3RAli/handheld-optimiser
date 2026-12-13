@@ -319,8 +319,9 @@ namespace HandheldOptimiser.GameBar
             UpdateMusicPolling();
             UpdateMusicFooterVisibility();
 
-            // The displays are only read while this tab is open, so it asks at once rather than at the next tick.
-            if (tab == TabIdOverlay && _loaded)
+            // The displays and the Radeon settings are only read while their tab is open, so it asks at once
+            // rather than at the next tick.
+            if ((tab == TabIdOverlay || tab == TabIdGraphics) && _loaded)
             {
                 Refresh();
             }
@@ -407,7 +408,10 @@ namespace HandheldOptimiser.GameBar
             {
                 // The brightness sliders are on the Screen tab, so the displays are only read while it is open.
                 var wantDisplays = _activeTab == TabIdOverlay;
-                var status = await Task.Run(() => EngineClient.Status(wantDisplays));
+
+                // The Radeon settings are on the GPU tab, which stays hidden until one is known.
+                var wantRadeon = _activeTab == TabIdGraphics || TabGraphics.Visibility != Visibility.Visible;
+                var status = await Task.Run(() => EngineClient.Status(wantDisplays, wantRadeon));
                 if (_loaded && !_busy && !Moving)
                 {
                     Show(status);

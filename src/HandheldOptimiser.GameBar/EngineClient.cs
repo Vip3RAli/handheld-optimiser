@@ -144,12 +144,21 @@ namespace HandheldOptimiser.GameBar
         /// True while the brightness sliders are on screen. Only then does the service read the displays, which
         /// starts a program in the player's session each time.
         /// </param>
-        public static EngineStatus Status(bool wantDisplays = false)
+        /// <param name="wantRadeon">
+        /// True while the Radeon settings are on screen, or while none is known yet. The service reads them the
+        /// same way, so it only does so when asked.
+        /// </param>
+        public static EngineStatus Status(bool wantDisplays = false, bool wantRadeon = false)
         {
             var request = new JsonObject { [AutoTdpProtocol.Fields.Command] = JsonValue.CreateStringValue(AutoTdpProtocol.Status) };
             if (wantDisplays)
             {
                 request[AutoTdpProtocol.Fields.WantDisplays] = JsonValue.CreateBooleanValue(true);
+            }
+
+            if (wantRadeon)
+            {
+                request[AutoTdpProtocol.Fields.WantRadeon] = JsonValue.CreateBooleanValue(true);
             }
 
             var answer = Send(request.Stringify());
