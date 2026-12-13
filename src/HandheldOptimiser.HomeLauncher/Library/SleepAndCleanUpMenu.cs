@@ -227,7 +227,7 @@ internal sealed class SleepAndCleanUpMenu
     private async Task RefreshPowerServiceAsync()
     {
         var requestId = ++_powerRequestId;
-        var status = await AutoTdp.StatusAsync();
+        var status = await AutoTdp.StatusAsync(withRadeon: true);
         if (requestId != _powerRequestId)
         {
             return;
@@ -295,7 +295,7 @@ internal sealed class SleepAndCleanUpMenu
         }
 
         _powerChecking = false;
-        _powerStatus = result ?? await AutoTdp.StatusAsync();
+        _powerStatus = result ?? await AutoTdp.StatusAsync(withRadeon: true);
         if (ReferenceEquals(_menu.List, _view.PowerCoolingItems))
         {
             RefreshPowerServiceRows();

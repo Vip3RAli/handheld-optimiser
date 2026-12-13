@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace HandheldOptimiser.HomeLauncher.Library;
@@ -13,7 +14,7 @@ namespace HandheldOptimiser.HomeLauncher.Library;
 /// not read, or anything else with an exe or a shortcut. Each is a subkey holding its title and path,
 /// and whether it is a game or an app such as a browser or Discord, which the library lists under Apps.
 /// </summary>
-internal static class AddedPrograms
+internal static partial class AddedPrograms
 {
     private const string ProgramsKey = Program.SettingsKey + @"\AddedPrograms";
     private const string KeyPrefix = "added:";
@@ -63,7 +64,10 @@ internal static class AddedPrograms
             using var entry = key!.OpenSubKey(id);
             if (entry?.GetValue(PathValue) is string path && File.Exists(path))
             {
-                var title = entry.GetValue(TitleValue) as string is { Length: > 0 } name ? name : TitleOf(path);
+                // One kept under its bare file name was added before TitleOf could read a better one from it.
+                var title = entry.GetValue(TitleValue) as string is { Length: > 0 } name && name != Path.GetFileNameWithoutExtension(path)
+                    ? name
+                    : TitleOf(path);
                 var kind = entry.GetValue(KindValue) as string;
                 yield return ToGame(id, title, path, kind is null ? null : kind == AppKind);
             }
@@ -226,10 +230,22 @@ internal static class AddedPrograms
             {
                 // Fall back to the file name.
             }
+
+            return TitleOfExeName(Path.GetFileNameWithoutExtension(path));
         }
 
         return Path.GetFileNameWithoutExtension(path);
     }
+
+    /// <summary>
+    /// The game's name in the name Unreal Engine gives its exe, which often has no description:
+    /// "FortniteClient-Win64-Shipping_EAC_EOS" is Fortnite. Any other name is left as it is.
+    /// </summary>
+    internal static string TitleOfExeName(string name) =>
+        UnrealExeName().Match(name) is { Success: true } match ? match.Groups["game"].Value : name;
+
+    [GeneratedRegex(@"^(?<game>.+?)(Client)?-(Win64|Win32|WinGDK)-Shipping", RegexOptions.IgnoreCase)]
+    private static partial Regex UnrealExeName();
 
     /// <summary>
     /// A shortcut to an exe starts the exe itself, with the shortcut's arguments, so the player's own

@@ -158,6 +158,21 @@ public class EpicSignInTests
         Assert.False(EpicLauncherLog.Accepted(string.Empty));
     }
 
+    [Theory]
+    [InlineData("kind=\"install_dialog\" category=DeepLink.Activated", true, false)]
+    [InlineData("Deep-link AppName did not resolve to a known application; failing safely id=ns1:item1:Lupin category=DeepLink.AppNameUnresolved", false, true)]
+    [InlineData("category=DeepLink.ActionRefused", false, true)]
+    [InlineData("No complete library refresh for a deep link (TimedOut); ownership unknown category=DeepLink.ResolveRefreshIncomplete", false, false)]
+    [InlineData("deep link: ignored non-invite launcher link (only /invite is handled) category=Social.Invites.DeepLinkIgnored", false, false)]
+    public void The_new_launchers_log_names_what_came_of_an_install_link(string message, bool accepted, bool refused)
+    {
+        // As the launcher wrote them on 2026-12-13, with the ids shortened.
+        var line = $"2026-12-13T01:42:35.905145Z  INFO eglv2_lib::deep_link::dispatch: src\\deep_link\\dispatch.rs:1604: {message}";
+
+        Assert.Equal(accepted, EpicLauncherLog.Accepted(line));
+        Assert.Equal(refused, EpicLauncherLog.Refused(line));
+    }
+
     [Fact]
     public void An_installed_Epic_game_updating_stays_in_the_library_while_a_new_incomplete_install_waits()
     {
@@ -187,6 +202,55 @@ public class EpicSignInTests
 
         // Installed game updating whose exe is on disk even if CompleteVersion is empty: stays in the library.
         Assert.NotNull(EpicLibrary.ParseManifest(Manifest(incomplete: true, completeVersion: ""), exeExists: _ => true));
+    }
+
+    // As the launcher of December 2026 wrote it, cut down to the fields that are read.
+    private static string Installation(string id, string app, string folder, string exe, bool complete = true, string ns = "ns1") =>
+        $$"""{"installationId":"{{id}}","complete":{{(complete ? "true" : "false")}},"dir":"C:\\Epic\\{{folder}}","namespace":"{{ns}}","itemId":"item1","artifactId":"{{app}}","launchExecutable":"{{exe}}"}""";
+
+    [Fact]
+    public void The_new_launchers_installs_are_listed_under_the_title_Windows_has()
+    {
+        var text = string.Join('\n',
+            """{"version":1,"writtenAt":"2026-12-11T08:10:47Z","entries":2}""",
+            Installation("A", "Fortnite", "Fortnite", "FortniteGame/Binaries/Win64/FortniteBootstrapper.exe", ns: "fn"),
+            Installation("A", "Fortnite", "Fortnite", "FortniteGame/Binaries/Win64/FortniteBootstrapper.exe", ns: "fn"),
+            """{"installationId":"B","compl""");
+
+        var game = Assert.Single(EpicLibrary.ParseInstallations(text, [], app => app == "Fortnite" ? "Fortnite" : null, _ => true));
+
+        Assert.Equal("epic:Fortnite", game.Key);
+        Assert.Equal("Fortnite", game.Title);
+        Assert.Equal("com.epicgames.launcher://apps/fn%3Aitem1%3AFortnite?action=launch&silent=true", game.LaunchTarget);
+        Assert.Equal(@"C:\Epic\Fortnite", game.InstallDirectory);
+        Assert.Equal(@"C:\Epic\Fortnite\FortniteGame\Binaries\Win64\FortniteBootstrapper.exe", game.ExecutablePath);
+    }
+
+    [Fact]
+    public void A_title_Windows_does_not_have_comes_from_the_account_and_then_the_folder()
+    {
+        var text = Installation("A", "Lupin", "Dungeon", "a.exe") + "\n" + Installation("B", "Potoo", "Overcooked2", "b.exe");
+        var games = EpicLibrary.ParseInstallations(text,
+            [new EpicOwnedGame("Lupin", "ns1", "item1", "Old Dungeon", null, IsGame: true)], _ => null, _ => true);
+
+        Assert.Equal(["Old Dungeon", "Overcooked2"], games.Select(g => g.Title));
+    }
+
+    [Fact]
+    public void Installs_that_are_gone_unfinished_or_not_games_are_left_out()
+    {
+        var text = string.Join('\n',
+            Installation("A", "Gone", "Gone", "a.exe"),
+            """{"installationId":"A","deleted":true}""",
+            Installation("B", "Downloading", "Downloading", "b.exe", complete: false),
+            Installation("C", "Cellar", "Cellar", "c.exe"),
+            Installation("D", "Content", "Content", ""),
+            Installation("E", "UE_5.7", "UE_5.7", "UnrealEditor.exe", ns: "ue"),
+            Installation("F", "Updating", "Updating", "f.exe", complete: false));
+        var games = EpicLibrary.ParseInstallations(text,
+            [new EpicOwnedGame("Cellar", "ns1", "item1", "The Cellar", null, IsGame: false)], _ => null, exe => !exe.EndsWith("b.exe", StringComparison.Ordinal));
+
+        Assert.Equal("epic:Updating", Assert.Single(games).Key);
     }
 
     [Fact]

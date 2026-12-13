@@ -790,6 +790,14 @@ public sealed class LibraryFeatureTests : IDisposable
     [InlineData(null)]
     public void AddedPrograms_TreatsTheRestAsGames(string? exe) => Assert.False(AddedPrograms.LooksLikeApp(exe));
 
+    [Theory]
+    [InlineData("FortniteClient-Win64-Shipping_EAC_EOS", "Fortnite")]
+    [InlineData("Palworld-Win64-Shipping", "Palworld")]
+    [InlineData("Client-Win64-Shipping", "Client")]
+    [InlineData("Stardew Valley", "Stardew Valley")]
+    public void AddedPrograms_ReadsTheNameInAnUnrealExe(string exe, string title) =>
+        Assert.Equal(title, AddedPrograms.TitleOfExeName(exe));
+
     [Fact]
     public void OldSchoolStack_FrontCardIsFullSizeAtTheLeft()
     {

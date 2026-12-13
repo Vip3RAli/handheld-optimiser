@@ -148,7 +148,11 @@ internal sealed partial class GameSessionController
 
     private async Task ApplyProfilePowerServiceAsync(Game game, GameProfile profile, bool? effectiveChill, int? effectiveChillFps)
     {
-        if (await AutoTdp.StatusAsync() is not { } before)
+        // What is read here is what is put back after the game, so the Radeon settings are read now rather than
+        // taken from what TDP Engine last knew.
+        var changesRadeon = profile.FreeSync is not null || profile.VariBright is not null || profile.Rsr is not null
+            || profile.Afmf is not null || profile.AntiLag is not null || effectiveChill is not null;
+        if (await AutoTdp.StatusAsync(changesRadeon) is not { } before)
         {
             return;
         }

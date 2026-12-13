@@ -14,9 +14,10 @@ internal sealed record WallpaperSet(List<string> Urls, int Chosen);
 
 /// <summary>
 /// Full screen wallpapers for installed games, since most banner artwork is about three times as wide as
-/// tall: the store's own wide art first (Epic's from the cache its launcher keeps, Microsoft's from its
-/// catalogue), then screenshots from Steam's store, matched by id or by the same name. A game with none keeps
-/// its banner. Each picture is downloaded once. None of these services needs a key.
+/// tall: the store's own wide art first (Epic's from the cache its old launcher kept, or else from its
+/// catalogue when signed in to Epic here; Microsoft's from its catalogue), then screenshots from Steam's
+/// store, matched by id or by the same name. A game with none keeps its banner. Each picture is downloaded
+/// once. None of these services needs a key.
 /// </summary>
 internal static class Wallpapers
 {
@@ -205,11 +206,10 @@ internal static class Wallpapers
         var shortcut = SteamShortcuts.IsShortcut(game);
         var found = new List<string>();
 
-        // Epic's own art, from the launcher's cache on this device. A game added to Steam or by hand that
-        // Epic also sells is found there by its name.
+        // Epic's own art. A game added to Steam or by hand that the player also has on Epic is found by its name.
         if (game.Store == GameStore.Epic || game.Store == GameStore.Other || shortcut)
         {
-            found.AddRange(await EpicArtAsync(game.Store == GameStore.Epic ? EpicItemId(game.LaunchTarget) : null, title));
+            found.AddRange(await EpicArtAsync(game.Store == GameStore.Epic ? EpicIds(game.LaunchTarget) : null, title));
         }
 
         if (game.Store == GameStore.Xbox)
@@ -252,8 +252,8 @@ internal static class Wallpapers
         return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
     }
 
-    /// <summary>The catalogue id in an Epic game's launch address, "apps/namespace:item:app".</summary>
-    internal static string? EpicItemId(string launchTarget)
+    /// <summary>The catalogue's namespace and id in an Epic game's launch address, "apps/namespace:item:app".</summary>
+    internal static (string Namespace, string Item)? EpicIds(string launchTarget)
     {
         var from = launchTarget.IndexOf("apps/", StringComparison.Ordinal);
         if (from < 0)
@@ -262,25 +262,43 @@ internal static class Wallpapers
         }
 
         var parts = Uri.UnescapeDataString(launchTarget[(from + 5)..].Split('?')[0]).Split(':');
-        return parts.Length == 3 ? parts[1] : null;
+        return parts.Length == 3 ? (parts[0], parts[1]) : null;
     }
 
-    private static async Task<List<string>> EpicArtAsync(string? itemId, string title)
+    private static async Task<List<string>> EpicArtAsync((string Namespace, string Item)? ids, string title)
     {
-        if (!File.Exists(EpicCatalogue))
+        if (File.Exists(EpicCatalogue))
+        {
+            var encoded = await File.ReadAllTextAsync(EpicCatalogue);
+            using var catalogue = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(encoded)));
+            if (EpicArt(catalogue, ids?.Item, title) is { Count: > 0 } kept)
+            {
+                return kept;
+            }
+        }
+
+        // The launcher of December 2026 keeps no catalogue the library can read, so Epic is asked.
+        ids ??= EpicAccountApi.OwnedGames().Where(g => Plain(g.Title) == Plain(title))
+            .Select(g => ((string, string)?)(g.Namespace, g.CatalogItemId)).FirstOrDefault();
+        if (ids is not { } id || await EpicAccountApi.CatalogItemAsync(id.Namespace, id.Item) is not { } json)
         {
             return [];
         }
 
-        var encoded = await File.ReadAllTextAsync(EpicCatalogue);
-        using var catalogue = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(encoded)));
-        return EpicArt(catalogue, itemId, title);
+        using var answer = JsonDocument.Parse(json);
+        return EpicArt(answer, id.Item, title);
     }
 
-    /// <summary>The wide art of one entry in Epic's catalogue, found by its id, or without one by its name.</summary>
+    /// <summary>
+    /// The wide art of one entry in Epic's catalogue, found by its id, or without one by its name. The old
+    /// launcher kept the entries as a list; Epic's service answers with them named by their ids.
+    /// </summary>
     internal static List<string> EpicArt(JsonDocument catalogue, string? itemId, string title)
     {
-        foreach (var entry in Items(catalogue.RootElement))
+        var entries = catalogue.RootElement.ValueKind == JsonValueKind.Object
+            ? catalogue.RootElement.EnumerateObject().Select(p => p.Value).Where(e => e.ValueKind == JsonValueKind.Object)
+            : Items(catalogue.RootElement);
+        foreach (var entry in entries)
         {
             var wanted = itemId is not null
                 ? Text(entry, "id") == itemId
